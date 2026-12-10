@@ -12,7 +12,8 @@ dependencies = ["numpy>=1.26", "scipy>=1.11", "matplotlib>=3.8"]
 
 [project.optional-dependencies]
 fem3d = ["gmsh>=4.11"]
-ui = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
+ui = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "sounddevice>=0.4"]
+app = ["openvibes[fem3d,ui]", "pywebview>=5"]
 dev = ["pytest>=8", "httpx", "httpx2"]
 
 [project.scripts]

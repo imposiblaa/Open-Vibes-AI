@@ -38,3 +38,22 @@ def test_ignores_room_noise_and_startup_glitch():
     x = 3e-3 * rng.standard_normal(rate * 4)
     x[:200] = 0.5   # a pop as the device opens
     assert feed(StrikeDetector(rate), x) == []
+
+
+def test_mic_devices_endpoint_degrades_without_portaudio(tmp_path, monkeypatch):
+    import builtins
+    import pytest
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from openvibes.server.app import create_app
+    (tmp_path / "p.toml").write_text('[[bars]]\nnote = "F3"\nlength = 365\nwidth = 57.15\n')
+    real = builtins.__import__
+
+    def fake(name, *a, **k):
+        if name == "sounddevice":
+            raise OSError("PortAudio library not found")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+    r = TestClient(create_app(str(tmp_path / "p.toml"))).get("/api/mic/devices").json()
+    assert r["available"] is False and r["devices"] == []

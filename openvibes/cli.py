@@ -9,7 +9,8 @@
   openvibes calibrate ...              material stiffness from a tap test
   openvibes measure rec.wav --note F3  partials, T60 and Q from a recording
   openvibes grind out/F3/F3.json --measured 176.1 703.0 1961   where to grind
-  openvibes ui                         graphical interface in your browser
+  openvibes app                        the desktop app (own window, microphone tuning)
+  openvibes ui                         the same interface served to a browser (e.g. on a home server)
   openvibes resonators                 resonator tube lengths
   openvibes tunability out/F3/F3.json  hand-tuning range vs expected CNC error
   openvibes resize                     blank sizes for bars that can't reach their targets
@@ -363,6 +364,17 @@ def cmd_listen(args):
     mic.stop()
 
 
+def cmd_app(args):
+    from . import desktop
+
+    path = os.path.abspath(args.config)
+    if not os.path.exists(path):
+        here = os.path.dirname(path)
+        print(f"no project file at {path}: writing the example project there")
+        cmd_init(argparse.Namespace(dir=here, force=False))
+    desktop.run(path, workers=args.workers, browser=args.browser)
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -487,6 +499,11 @@ def main(argv=None):
     s.add_argument("--strikes", type=int, default=0, help="stop after this many strikes (0 = until Ctrl-C)")
     s.add_argument("--no-trim", action="store_true")
     s.set_defaults(fn=cmd_listen)
+
+    s = sub.add_parser("app", help="the desktop app: everything, including tuning by microphone, in its own window")
+    s.add_argument("--browser", action="store_true", help="use your browser instead of a desktop window")
+    s.add_argument("--workers", type=int, default=2, help="3D jobs at once")
+    s.set_defaults(fn=cmd_app)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

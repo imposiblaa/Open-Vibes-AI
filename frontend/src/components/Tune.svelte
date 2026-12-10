@@ -220,7 +220,7 @@
           <select bind:value={priority}><option value="fundamental">fundamental first</option><option value="equal">all partials equally</option></select></label>
         <label class="row small"><input type="checkbox" bind:checked={allowTrim} /> allow trimming the ends</label>
       </div>
-      {#if !last.designed}
+      {#if !bar.design}
         <div class="small muted">Design this bar first: the plan needs its shape.</div>
       {:else if !last.plan}
         <div class="small muted">Every partial must be heard to make a plan.</div>
