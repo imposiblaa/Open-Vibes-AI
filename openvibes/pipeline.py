@@ -21,10 +21,26 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
     os.makedirs(out_dir, exist_ok=True)
     if log:
         log(f"{bar.note}: targets " + ", ".join(f"{t:.2f}" for t in bar.targets) + " Hz")
+    from . import tunability as tb
+    budget, tols, aim = tb.from_config(project.tunability)
     res = tune(bar, project.material, project.family, project.machining, project.tolerance_cents,
                use_3d=project.use_3d, family_kw=project.family_kw, log=log, clear_cents=project.keep_clear_cents)
     prof = res.profile
     model = BeamModel(project.material)
+    trep = tb.report(prof, model, len(bar.targets), budget, tols)
+    cnc_targets = None
+    if aim == "apply" and np.max(np.abs(trep.bias)) > 0.5:
+        # make the CNC file a little off target on purpose, so the expected errors
+        # land in the middle of what hand tuning can correct
+        cnc_targets = bar.targets * 2.0 ** (trep.bias / 1200.0)
+        if log:
+            log(f"  aiming the CNC {', '.join(f'{b:+.0f}' for b in trep.bias)} c for hand-tuning room")
+        from .targets import BarSpec
+        aimed = BarSpec(bar.note, bar.length, bar.width, bar.thickness, cnc_targets, bar.weights)
+        res2 = tune(aimed, project.material, project.family, project.machining, project.tolerance_cents,
+                    use_3d=project.use_3d, family_kw=project.family_kw, log=log, clear_cents=project.keep_clear_cents)
+        res2.warnings = res.warnings + res2.warnings
+        res, prof = res2, res2.profile
     full = model.solve(prof, n_modes=max(6, len(bar.targets) + 3))
     nodes = analysis.fundamental_nodes(prof, model)
     freqs = res.freqs_3d if res.freqs_3d is not None else res.freqs_1d
@@ -67,6 +83,15 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
                    "t60_s": [float(st.t60[i]) for i, f in enumerate(st.family) if f == "bending"][:len(bar.targets)]},
         "tuning_map": {"x_mm": tmap.x, "cents_per_0.1mm": tmap.cents, "advice": tmap.advice()},
         "warnings": res.warnings,
+        "tunability": {
+            "envelope_down_cents": trep.envelope.down, "envelope_up_cents": trep.envelope.up,
+            "budget": vars(budget), "tolerances": vars(tols),
+            "expected_error_mean": trep.spread.mean, "expected_error_std": trep.spread.std,
+            "expected_error_p05": trep.spread.p05, "expected_error_p95": trep.spread.p95,
+            "suggested_aim_cents": trep.bias, "fixable_fraction": trep.fixable_fraction,
+            "fixable_with_aim": trep.fixable_with_bias, "aim_applied": cnc_targets is not None,
+            "cnc_targets": cnc_targets,
+        },
         "seconds": time.perf_counter() - t0,
     }
     if files:
@@ -79,6 +104,8 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
         report.bar_figure(stem + "_report.png", data, prof, full.bending, st, tmap)
     if log:
         log(f"{bar.note}: done in {data['seconds']:.1f}s  ->  {out_dir}")
+        log(f"   hand-tunable by -{trep.envelope.down[0]:.0f}/+{trep.envelope.up[0]:.0f} c on the fundamental; "
+            f"expected CNC error ±{trep.spread.std[0]:.0f} c; {100 * trep.fixable_fraction:.0f}% of bars fixable by hand")
         for wmsg in res.warnings:
             log(f"   WARNING: {wmsg}")
         for n_ in near:

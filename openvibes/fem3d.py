@@ -76,11 +76,16 @@ class FEM3DResult:
 
 
 def ccx_path() -> str:
-    for name in ("ccx", "ccx_MT", "ccx_2.21", "ccx_2.22", "ccx_2.20", "ccx_2.19"):
+    env = os.environ.get("OPENVIBES_CCX")
+    if env and os.path.exists(env):
+        return env
+    for name in ("ccx", "ccx_MT", "ccx_2.23", "ccx_2.22", "ccx_2.21", "ccx_2.20", "ccx_2.19", "ccx_static", "ccx.exe"):
         p = shutil.which(name)
         if p:
             return p
-    raise FileNotFoundError("CalculiX 'ccx' not found on PATH (apt install calculix-ccx, or nix: pkgs.calculix)")
+    raise FileNotFoundError("CalculiX 'ccx' not found: put it on PATH or set OPENVIBES_CCX to its full path "
+                            "(Linux: apt install calculix-ccx / nix pkgs.calculix-ccx; Windows: a ccx.exe build, "
+                            "e.g. from calculix.de or bConverged). The 1D model and everything else work without it.")
 
 
 # ---------------------------------------------------------------------------

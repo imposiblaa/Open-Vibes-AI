@@ -50,6 +50,32 @@ Each bar writes `out/<note>/`:
 
 `batch` also writes `summary.csv` and `set_overview.png`.
 
+### The desktop app (tuning by microphone)
+
+```bash
+pip install -e '.[app]'        # Linux also needs a web view: PyQt6-WebEngine (pip install 'pywebview[qt]') or GTK WebKit
+openvibes app                  # opens its own window; nothing leaves your computer
+```
+
+The **Tune** screen listens to the bar through your computer's microphone: PortAudio on Linux (ALSA, PulseAudio, PipeWire) and Windows.
+1. Hang the bar on cords at its nodes, put the mic under its centre, and strike it.
+2. The app detects the strike, measures each partial, and shows how many cents sharp or flat it is.
+3. It draws where to grind the underside and whether to trim the ends, with the fundamental first, and predicts where that leaves each partial.
+4. Every strike goes into a tuning log with a note of what you just did, so you can repeat the strike–grind–measure loop until the bar is done.
+
+Without the window there's the same loop in a terminal: `openvibes listen F3`.
+
+**Windows:** everything works except the 3D check, which needs a `ccx.exe` (a CalculiX Windows build) on `PATH` or named in `OPENVIBES_CCX`. Without it, use `--no-3d` or run the 3D step on Linux. CI runs the full test suite on Windows.
+
+### Planning for hand tuning
+
+Bars never come off the CNC exactly in tune, so every design also reports:
+- **Tuning envelope:** how far each partial can be moved by hand, by grinding (mostly lowers) and trimming the ends (raises), within a grinding budget.
+- **Expected error:** a Monte Carlo of stock thickness, length, cut-depth and material tolerances, with a breakdown of where the error comes from. The biggest lever is how the CNC is zeroed. Cutting to a remaining thickness from the playing surface (`cnc_reference = "top"`) roughly halves the expected error, because stock-thickness error then stays out of the thin centre. Tap-testing your stock removes most of the rest.
+- **Aim:** how far to deliberately aim the CNC off target (`aim = "apply"`), so the expected error lands where hand tuning can correct it.
+
+`openvibes tunability out/F3/F3.json` prints all of it. `openvibes resize` suggests the smallest change of length or stock for bars that can't reach their targets.
+
 ### The graphical interface
 
 ```bash

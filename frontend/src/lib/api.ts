@@ -32,6 +32,18 @@ export interface BarRow {
   nearby_modes?: NearbyMode[]
   kind?: string
   warnings?: string[]
+  tunability?: Tunability | null
+}
+
+export interface Tunability {
+  envelope_down_cents: number[]
+  envelope_up_cents: number[]
+  expected_error_std: number[]
+  suggested_aim_cents: number[]
+  fixable_fraction: number
+  fixable_with_aim: number
+  aim_applied: boolean
+  cnc_targets: number[] | null
 }
 
 export interface Project {
@@ -101,6 +113,25 @@ export interface Modes3D {
   modes: { freq: number; family: string; index: number; u: number[] }[]  // ux, uy, uz per vertex
 }
 
+export interface MeasuredPartial {
+  partial: number
+  target: number
+  freq: number | null
+  cents: number | null
+  level_db: number | null
+  t60: number | null
+  q: number | null
+}
+
+export interface Analysis {
+  time: number
+  label: string | null
+  partials: MeasuredPartial[]
+  plan: { steps: { x_mm: number; depth_mm: number }[]; trim_mm: number; predicted_cents: number[]; notes: string[] } | null
+  spectrum?: { f: number[]; db: number[] }
+  designed?: boolean
+}
+
 export interface GrindPlan {
   steps: { x_mm: number; depth_mm: number }[]
   trim_mm: number
@@ -145,6 +176,15 @@ export const api = {
   grind: (note: string, measured: number[], allow_trim = true) =>
     call<GrindPlan>('POST', `/bars/${note}/grind`, { measured, allow_trim }),
   modes3d: (note: string) => call<Modes3D>('GET', `/bars/${note}/modes3d`),
+  analyze: (note: string, rate: number, samples: Float32Array, label?: string, weights = [6, 2, 1], allow_trim = true) => {
+    const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return call<Analysis>('POST', `/bars/${note}/analyze`, { rate, samples_b64: btoa(bin), label, weights, allow_trim })
+  },
+  tuningLog: (note: string) => call<Analysis[]>('GET', `/bars/${note}/tuning_log`),
+  clearTuningLog: (note: string) => call('DELETE', `/bars/${note}/tuning_log`),
+  micDevices: () => call<{ available: boolean; error?: string; devices: { index: number; name: string; default: boolean }[] }>('GET', '/mic/devices'),
   files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
   fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
   setFileUrl: (name: string) => `./api/set/${name}`,
@@ -158,6 +198,31 @@ export function followJob(id: string, onUpdate: (v: JobView) => void): () => voi
   const ws = new WebSocket(`${proto}://${location.host}${base}api/jobs/${id}/ws`)
   ws.onmessage = (ev) => onUpdate(JSON.parse(ev.data))
   return () => ws.close()
+}
+
+/** The app's own microphone (read by the Python side through PortAudio). */
+export function computerMic(note: string, device: string, weights: number[], trim: boolean, h: {
+  onOpen?: () => void
+  onLevel?: (rms: number, f: number[], db: number[]) => void
+  onBusy?: () => void
+  onAnalysis?: (a: Analysis) => void
+  onError?: (e: string) => void
+}) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  const base = location.pathname.replace(/[^/]*$/, '')
+  const q = new URLSearchParams({ note, weights: weights.join(','), trim: String(trim) })
+  if (device) q.set('device', device)
+  const ws = new WebSocket(`${proto}://${location.host}${base}api/mic/ws?${q}`)
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data)
+    if (m.type === 'open') h.onOpen?.()
+    else if (m.type === 'level') h.onLevel?.(m.rms, m.f, m.db)
+    else if (m.type === 'busy') h.onBusy?.()
+    else if (m.type === 'analysis') h.onAnalysis?.(m.analysis)
+    else if (m.type === 'error') h.onError?.(m.error)
+  }
+  ws.onerror = () => h.onError?.('lost the connection to the app')
+  return { close: () => ws.close(), label: (text: string) => ws.readyState === 1 && ws.send(JSON.stringify({ label: text })) }
 }
 
 export const fmt = {

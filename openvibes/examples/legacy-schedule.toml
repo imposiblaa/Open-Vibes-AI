@@ -5,7 +5,7 @@
 output = "out-legacy"
 
 [material]
-preset = "6061-T6"          # see `openvibes materials`; or set your own below
+preset = "2024-T3"          # see `openvibes materials`; or set your own below
 # E_MPa = 68900             # Young's modulus (calibrate with `openvibes calibrate`)
 # density_kg_m3 = 2700
 # nu = 0.33
@@ -44,6 +44,18 @@ offset_mm = 0.0             # off the centreline: excites twisting modes
 eta0 = 3.0e-4
 eta_air = 1.0e-4
 # q = [9000, 3000, 1200]    # measured Q of each partial, overrides the model
+
+[tunability]                # bars never come off the CNC exactly in tune: plan for hand tuning
+max_grind_mm = 0.6          # deepest you'd grind the underside at any spot
+max_trim_mm = 2.0           # most you'd trim off each end (raises every partial)
+cnc_reference = "cut-face"  # "top" if the CNC is zeroed on the playing surface and cuts to a
+                            # remaining thickness: halves the expected error (stock thickness
+                            # no longer ends up in the thin centre)
+thickness_mm = 0.05         # stock thickness tolerance (1 sigma)
+cut_depth_mm = 0.03         # machined cut-depth error (1 sigma)
+stiffness_pct = 1.0         # batch-to-batch stiffness spread; 0 once you've tap-tested your stock
+aim = "report"              # "apply": aim the CNC slightly off target so the expected errors land
+                            # in the middle of what hand tuning can correct (doubles design time)
 
 [solver]
 use_3d = true               # refine every bar against the 3D CalculiX model

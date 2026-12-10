@@ -19,6 +19,24 @@ jobs:
         env:
           OMP_NUM_THREADS: "1"
 
+  # Windows: everything but the 3D solver (needs a ccx.exe, set via OPENVIBES_CCX)
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[fem3d,ui,dev]"
+      - run: pytest -q
+      - name: smoke
+        shell: bash
+        run: |
+          mkdir smoke && cd smoke
+          openvibes init
+          openvibes tune F3 --no-3d
+          test -f out/F3/F3.step && test -f out/F3/F3_report.png
+
   # The UI's source must build, and the build committed into the package must be current.
   ui:
     runs-on: ubuntu-latest
@@ -65,7 +83,7 @@ jobs:
 
   # Pushes to main only, after everything passes: publish to GHCR.
   publish:
-    needs: [test, ui, image]
+    needs: [test, windows, ui, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

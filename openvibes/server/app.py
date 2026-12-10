@@ -68,6 +68,14 @@ class OptimizeIn(BaseModel):
     start: ProfileIn | None = None
 
 
+class AnalyzeIn(BaseModel):
+    rate: int
+    samples_b64: str                # little-endian float32 PCM, mono
+    weights: list[float] = [6, 2, 1]   # the fundamental first
+    allow_trim: bool = True
+    label: str | None = None        # e.g. "after grinding 0.2 mm at 150 mm"
+
+
 class GrindIn(BaseModel):
     measured: list[float]
     weights: list[float] = [3, 2, 1]
@@ -122,7 +130,8 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
             row |= {"status": "3D verified" if d["model"] == "3d" else "1D optimized", "freqs": d["freqs"],
                     "errors_cents": d["errors_cents"], "min_thickness": d["min_thickness"],
                     "nearby_modes": d["nearby_modes"], "kind": d["profile"]["kind"],
-                    "warnings": d.get("warnings", []), "space_mapping": d.get("space_mapping", [])}
+                    "warnings": d.get("warnings", []), "space_mapping": d.get("space_mapping", []),
+                    "tunability": d.get("tunability")}
         return row
 
     @app.get("/healthz")
@@ -344,6 +353,127 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
                                   trim_cents_per_mm=trim)
         return _clean({"steps": [vars(s) for s in plan.steps], "trim_mm": plan.trim_mm, "start_cents": plan.start_cents,
                        "predicted_cents": plan.predicted_cents, "notes": plan.notes, "text": plan.text()})
+
+    def _log_path(note):
+        return Path(project().out) / note / f"{note}_tuning_log.json"
+
+    def _analyse(note, x, rate, weights=(6, 2, 1), allow_trim=True, label=None):
+        import time as _t
+        from .. import measure
+        b = bar(note)
+        targets = np.asarray(b.targets, float)
+        parts = measure.analyse_recording(x, rate, expected=list(targets))
+        rows = []
+        for k, t in enumerate(targets):
+            near = [p for p in parts if abs(1200 * np.log2(p.freq / t)) < 120]
+            p = min(near, key=lambda p: abs(p.freq - t)) if near else None
+            rows.append({"partial": k + 1, "target": t, "freq": p.freq if p else None,
+                         "cents": float(cents(p.freq, t)) if p else None,
+                         "level_db": p.level_db if p else None, "t60": p.t60 if p else None, "q": p.q if p else None})
+        fq, db = measure.spectrum_db(x, rate)
+        plan = None
+        d = saved(note)
+        measured = [r["freq"] for r in rows]
+        if d and all(m is not None for m in measured):
+            tm = d["tuning_map"]
+            trim = measure.trim_sensitivity(design.profile_from_dict(d["profile"]), model(), len(measured)) \
+                if allow_trim else None
+            gp = measure.grind_plan(measured, targets, tm["x_mm"], tm["cents_per_0.1mm"], weights=list(weights),
+                                    trim_cents_per_mm=trim)
+            plan = {"steps": [vars(s_) for s_ in gp.steps], "trim_mm": gp.trim_mm,
+                    "predicted_cents": gp.predicted_cents, "notes": gp.notes}
+        entry = {"time": _t.time(), "label": label, "partials": rows, "plan": plan,
+                 "rms": float(np.sqrt(np.mean(np.asarray(x, float) ** 2))), "seconds": len(x) / rate}
+        lp = _log_path(note)
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        log_ = json.loads(lp.read_text()) if lp.exists() else []
+        log_.append(_clean(entry))
+        lp.write_text(json.dumps(log_, indent=1))
+        return _clean(entry | {"spectrum": {"f": fq, "db": db}, "designed": d is not None})
+
+    @app.post("/api/bars/{note}/analyze")
+    def analyze(note: str, req: AnalyzeIn):
+        """A recorded strike in (from the browser's microphone), its partials and a grind plan out."""
+        import base64
+        x = np.frombuffer(base64.b64decode(req.samples_b64), dtype="<f4").astype(float)
+        if len(x) < req.rate * 0.3:
+            raise HTTPException(400, "recording too short")
+        return _analyse(note, x, req.rate, req.weights, req.allow_trim, req.label)
+
+    # ---- this computer's microphone (PortAudio): for the desktop app window
+    @app.get("/api/mic/devices")
+    def mic_devices():
+        try:
+            from .. import listen
+            return {"available": True, "devices": listen.devices()}
+        except Exception as e:
+            return {"available": False, "error": str(e), "devices": []}
+
+    @app.websocket("/api/mic/ws")
+    async def mic_ws(ws: WebSocket, note: str, device: str | None = None, weights: str = "6,2,1",
+                     trim: bool = True):
+        """Open the local mic; stream level + spectrum ~10x/s, and an analysis per strike.
+        The client may send {"label": "..."} to tag the next strike."""
+        from .. import listen
+        await ws.accept()
+        loop = asyncio.get_running_loop()
+        out: asyncio.Queue = asyncio.Queue()
+        w = [float(v) for v in weights.split(",")]
+        state = {"label": None}
+
+        def on_strike(x, rate):
+            loop.call_soon_threadsafe(out.put_nowait, {"type": "busy"})
+            try:
+                res = _analyse(note, x, rate, w, trim, state["label"])
+                state["label"] = None
+                loop.call_soon_threadsafe(out.put_nowait, {"type": "analysis", "analysis": res})
+            except Exception as e:
+                loop.call_soon_threadsafe(out.put_nowait, {"type": "error", "error": str(e)})
+
+        dev = int(device) if device and device.isdigit() else (device or None)
+        try:
+            mic = listen.Microphone(on_strike, device=dev).start()
+        except Exception as e:
+            await ws.send_text(json.dumps({"type": "error", "error": f"couldn't open the microphone: {e}"}))
+            await ws.close()
+            return
+
+        async def reader():
+            while True:
+                msg = json.loads(await ws.receive_text())
+                if "label" in msg:
+                    state["label"] = msg["label"] or None
+
+        rd = asyncio.create_task(reader())
+        try:
+            await ws.send_text(json.dumps({"type": "open", "rate": mic.rate}))
+            while not rd.done():
+                try:
+                    item = await asyncio.wait_for(out.get(), timeout=0.1)
+                    await ws.send_text(json.dumps(item))
+                except asyncio.TimeoutError:
+                    sp = mic.spectrum()
+                    if sp is not None:
+                        await ws.send_text(json.dumps({"type": "level", "rms": mic.detector.level,
+                                                       "f": np.round(sp[0], 1).tolist(),
+                                                       "db": np.round(sp[1], 1).tolist()}))
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            rd.cancel()
+            mic.stop()
+
+    @app.get("/api/bars/{note}/tuning_log")
+    def tuning_log(note: str):
+        lp = _log_path(note)
+        return json.loads(lp.read_text()) if lp.exists() else []
+
+    @app.delete("/api/bars/{note}/tuning_log")
+    def clear_tuning_log(note: str):
+        lp = _log_path(note)
+        if lp.exists():
+            lp.unlink()
+        return {"ok": True}
 
     @app.get("/api/set.zip")
     def set_zip():

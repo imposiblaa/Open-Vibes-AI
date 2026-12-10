@@ -9,8 +9,12 @@
   openvibes calibrate ...              material stiffness from a tap test
   openvibes measure rec.wav --note F3  partials, T60 and Q from a recording
   openvibes grind out/F3/F3.json --measured 176.1 703.0 1961   where to grind
-  openvibes ui                         graphical interface in your browser
+  openvibes app                        the desktop app (own window, microphone tuning)
+  openvibes ui                         the same interface served to a browser (e.g. on a home server)
   openvibes resonators                 resonator tube lengths
+  openvibes tunability out/F3/F3.json  hand-tuning range vs expected CNC error
+  openvibes resize                     blank sizes for bars that can't reach their targets
+  openvibes listen F3                  strike the bar at the mic; get partials and what to grind
   openvibes widths --inches --candidates 1.5 1.625 1.75   pick widths that keep stray modes clear
   openvibes materials                  list material presets
 """
@@ -251,6 +255,126 @@ def cmd_widths(args):
         print(f"wrote {args.out}")
 
 
+def cmd_tunability(args):
+    from . import design, tunability as tb
+    from .beam import BeamModel
+    from .materials import Material
+
+    d = design.load(args.design)
+    m = d["material"]
+    model = BeamModel(Material(m["name"], m["E_MPa"], m["nu"], m["density_kg_m3"] * 1e-12))
+    budget = tb.Budget(args.max_grind, args.max_trim)
+    tol = tb.Tolerances(thickness_mm=args.thickness_tol, cut_depth_mm=args.cut_tol,
+                        stiffness_pct=0.0 if args.tap_tested else 1.0, reference=args.reference)
+    r = tb.report(d["profile_obj"], model, len(d["targets"]), budget, tol)
+    print(r.text())
+    print("\nwhere the error comes from (std, cents, partials 1/2/3):")
+    for k, v in tb.error_budget(d["profile_obj"], model, len(d["targets"]), tol).items():
+        print(f"  {k:>14}: " + "  ".join(f"{x:5.1f}" for x in v))
+
+
+def cmd_resize(args):
+    from . import feasibility, resize
+
+    p = _project(args)
+    notes = args.notes
+    if not notes:
+        print("finding the bars that can't reach their targets ...")
+        rows = feasibility.survey(p, None, args.jobs, log=None)
+        notes = [r.note for r in rows if not resize.fits(r, 0.0)]
+        if not notes:
+            print("every bar can reach its targets as it is")
+            return
+    th = args.thickness or None
+    for n in notes:
+        b = p.bar(n)
+        opts = resize.suggest(b, p.material, p.family, p.machining, p.family_kw, th, jobs=args.jobs)
+        print(f"{n}: now {b.length:g} x {b.width:g} x {b.thickness:g} mm")
+        for o in opts:
+            if o.reachable:
+                same = abs(o.change_pct) < 0.01
+                print(f"   {o.thickness:6.3f} mm stock: {'reachable as is' if same else f'length {o.length:.0f} mm ({o.change_pct:+.0f}%)'}")
+            else:
+                print(f"   {o.thickness:6.3f} mm stock: not reachable within -25%..+6% length")
+    print("\nshorter or thicker bars reach higher 2nd/3rd partial ratios; the fundamental is then met by a deeper cut."
+          "\nre-check width for the stray modes afterwards: openvibes widths")
+
+
+def cmd_listen(args):
+    """Terminal tuning loop: strike the bar, read the partials and the next step."""
+    import json as _json
+    import time as _time
+    from . import design, listen, measure
+
+    p = _project(args)
+    b = p.bar(args.note)
+    dpath = os.path.join(p.out, b.note, f"{b.note}.json")
+    d = design.load(dpath) if os.path.exists(dpath) else None
+    if args.list_devices:
+        for dv in listen.devices():
+            print(f"{dv['index']:>3} {'*' if dv['default'] else ' '} {dv['name']} ({dv['rate']:.0f} Hz)")
+        return
+    targets = np.asarray(b.targets, float)
+    trim = None
+    if d is not None and not args.no_trim:
+        from .beam import BeamModel
+        trim = measure.trim_sensitivity(d["profile_obj"], BeamModel(p.material), len(targets))
+    logp = os.path.join(p.out, b.note, f"{b.note}_tuning_log.json")
+    os.makedirs(os.path.dirname(logp), exist_ok=True)
+    done = {"n": 0}
+
+    def on_strike(x, rate):
+        parts = measure.analyse_recording(x, rate, expected=list(targets))
+        rows = []
+        print(f"\nstrike {done['n'] + 1}:")
+        measured = []
+        for k, t in enumerate(targets):
+            near = [q for q in parts if abs(1200 * np.log2(q.freq / t)) < 120]
+            q = min(near, key=lambda q: abs(q.freq - t)) if near else None
+            measured.append(q.freq if q else None)
+            c = 1200 * np.log2(q.freq / t) if q else None
+            rows.append({"partial": k + 1, "target": t, "freq": q.freq if q else None, "cents": c,
+                         "t60": q.t60 if q else None})
+            print(f"  partial {k + 1}: " + (f"{q.freq:9.2f} Hz  {c:+6.1f} c" if q else "    not heard"))
+        plan = None
+        if d is not None and all(m is not None for m in measured):
+            tm = d["tuning_map"]
+            gp = measure.grind_plan(measured, targets, tm["x_mm"], tm["cents_per_0.1mm"], weights=[6, 2, 1],
+                                    trim_cents_per_mm=trim)
+            plan = {"steps": [vars(s_) for s_ in gp.steps], "trim_mm": gp.trim_mm, "predicted_cents": list(gp.predicted_cents)}
+            if gp.trim_mm:
+                print(f"  -> trim {gp.trim_mm:.2f} mm off each end")
+            for st in gp.steps:
+                print(f"  -> grind {st.depth_mm:.2f} mm at {st.x_mm:.0f} mm from each end")
+            if not gp.steps and not gp.trim_mm:
+                print("  -> nothing to remove")
+        log_ = _json.load(open(logp)) if os.path.exists(logp) else []
+        log_.append({"time": _time.time(), "label": None, "partials": rows, "plan": plan})
+        _json.dump(design._clean(log_), open(logp, "w"), indent=1)
+        done["n"] += 1
+
+    mic = listen.Microphone(on_strike, device=args.device, seconds=args.seconds).start()
+    print(f"listening on {mic.rate} Hz input; strike {b.note} (targets {', '.join(f'{t:.2f}' for t in targets)} Hz)."
+          + (" Ctrl-C to stop." if not args.strikes else ""))
+    try:
+        while not args.strikes or done["n"] < args.strikes:
+            _time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    mic.stop()
+
+
+def cmd_app(args):
+    from . import desktop
+
+    path = os.path.abspath(args.config)
+    if not os.path.exists(path):
+        here = os.path.dirname(path)
+        print(f"no project file at {path}: writing the example project there")
+        cmd_init(argparse.Namespace(dir=here, force=False))
+    desktop.run(path, workers=args.workers, browser=args.browser)
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -349,6 +473,37 @@ def main(argv=None):
     s.add_argument("-j", "--jobs", type=int)
     s.add_argument("--out", help="write every trial to this CSV")
     s.set_defaults(fn=cmd_widths)
+
+    s = sub.add_parser("tunability", help="how far a design can be hand-tuned, and how far off the CNC will leave it")
+    s.add_argument("design")
+    s.add_argument("--max-grind", type=float, default=0.6, help="deepest grind at one spot, mm")
+    s.add_argument("--max-trim", type=float, default=2.0, help="most trimmed off each end, mm")
+    s.add_argument("--thickness-tol", type=float, default=0.05, help="stock thickness tolerance (1 sigma), mm")
+    s.add_argument("--cut-tol", type=float, default=0.03, help="cut depth error (1 sigma), mm")
+    s.add_argument("--reference", choices=["cut-face", "top"], default="cut-face",
+                   help="CNC zeroed on the face being cut (stock error goes into the centre) or on the playing surface")
+    s.add_argument("--tap-tested", action="store_true", help="stock stiffness measured (no batch spread)")
+    s.set_defaults(fn=cmd_tunability)
+
+    s = sub.add_parser("resize", help="suggest blank sizes for bars that can't reach their targets")
+    s.add_argument("notes", nargs="*", help="bars to check (default: every bar that's out of reach)")
+    s.add_argument("--thickness", type=float, nargs="+", help="stock thicknesses to consider, mm")
+    s.add_argument("-j", "--jobs", type=int)
+    s.set_defaults(fn=cmd_resize)
+
+    s = sub.add_parser("listen", help="listen to a struck bar through the mic and say what to grind")
+    s.add_argument("note", nargs="?", default="F3")
+    s.add_argument("--device", type=lambda v: int(v) if v.isdigit() else v, help="input device index or name (see --list-devices)")
+    s.add_argument("--list-devices", action="store_true")
+    s.add_argument("--seconds", type=float, default=3.0, help="how long to record after each strike")
+    s.add_argument("--strikes", type=int, default=0, help="stop after this many strikes (0 = until Ctrl-C)")
+    s.add_argument("--no-trim", action="store_true")
+    s.set_defaults(fn=cmd_listen)
+
+    s = sub.add_parser("app", help="the desktop app: everything, including tuning by microphone, in its own window")
+    s.add_argument("--browser", action="store_true", help="use your browser instead of a desktop window")
+    s.add_argument("--workers", type=int, default=2, help="3D jobs at once")
+    s.set_defaults(fn=cmd_app)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

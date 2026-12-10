@@ -68,7 +68,7 @@
         <tr>
           <th>Bar</th><th class="num">Length × width mm</th><th>Targets Hz</th>
           {#each Array(n) as _, k}<th class="num">Partial {k + 1}</th>{/each}
-          <th class="num">Thinnest</th><th>Status</th><th>Notes</th>
+          <th class="num">Thinnest</th><th class="num" title="how far hand tuning can move the fundamental, and how far off the CNC is expected to leave it">Hand-tunable</th><th>Status</th><th>Notes</th>
         </tr>
       </thead>
       <tbody>
@@ -85,11 +85,18 @@
               </td>
             {/each}
             <td class="num mono">{b.min_thickness ? b.min_thickness.toFixed(2) + ' mm' : '–'}</td>
+            <td class="num small mono">
+              {#if b.tunability}
+                <span class:bad={b.tunability.fixable_fraction < 0.8} title="fundamental: -{b.tunability.envelope_down_cents[0].toFixed(0)}/+{b.tunability.envelope_up_cents[0].toFixed(0)} c by hand; expected CNC error ±{b.tunability.expected_error_std[0].toFixed(0)} c">
+                  {(100 * (b.tunability.aim_applied ? b.tunability.fixable_with_aim : b.tunability.fixable_fraction)).toFixed(0)}%</span>
+              {:else}–{/if}
+            </td>
             <td>
               <span class="pill {b.status === '3D verified' ? 'good' : b.status === '1D optimized' ? 'accent' : 'neutral'}">{b.status}</span>
             </td>
             <td class="small">
               {#if b.warnings?.length}<span class="pill bad" title={b.warnings.join('\n')}>out of reach</span>{/if}
+              {#if b.tunability?.aim_applied}<span class="pill accent" title="the CNC file is deliberately off target so hand tuning can finish it">aimed {b.tunability.suggested_aim_cents.map((c) => fmt.cents(c)).join('/')} c</span>{/if}
               {#each b.nearby_modes ?? [] as m}
                 <span class="pill warn" title="{m.family} mode {m.index + 1} at {m.freq.toFixed(0)} Hz">
                   {m.family} {fmt.cents(m.cents_from_partial)}c from p{m.partial}
