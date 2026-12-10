@@ -11,6 +11,7 @@
   openvibes grind out/F3/F3.json --measured 176.1 703.0 1961   where to grind
   openvibes ui                         graphical interface in your browser
   openvibes resonators                 resonator tube lengths
+  openvibes tunability out/F3/F3.json  hand-tuning range vs expected CNC error
   openvibes widths --inches --candidates 1.5 1.625 1.75   pick widths that keep stray modes clear
   openvibes materials                  list material presets
 """
@@ -251,6 +252,24 @@ def cmd_widths(args):
         print(f"wrote {args.out}")
 
 
+def cmd_tunability(args):
+    from . import design, tunability as tb
+    from .beam import BeamModel
+    from .materials import Material
+
+    d = design.load(args.design)
+    m = d["material"]
+    model = BeamModel(Material(m["name"], m["E_MPa"], m["nu"], m["density_kg_m3"] * 1e-12))
+    budget = tb.Budget(args.max_grind, args.max_trim)
+    tol = tb.Tolerances(thickness_mm=args.thickness_tol, cut_depth_mm=args.cut_tol,
+                        stiffness_pct=0.0 if args.tap_tested else 1.0, reference=args.reference)
+    r = tb.report(d["profile_obj"], model, len(d["targets"]), budget, tol)
+    print(r.text())
+    print("\nwhere the error comes from (std, cents, partials 1/2/3):")
+    for k, v in tb.error_budget(d["profile_obj"], model, len(d["targets"]), tol).items():
+        print(f"  {k:>14}: " + "  ".join(f"{x:5.1f}" for x in v))
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -349,6 +368,17 @@ def main(argv=None):
     s.add_argument("-j", "--jobs", type=int)
     s.add_argument("--out", help="write every trial to this CSV")
     s.set_defaults(fn=cmd_widths)
+
+    s = sub.add_parser("tunability", help="how far a design can be hand-tuned, and how far off the CNC will leave it")
+    s.add_argument("design")
+    s.add_argument("--max-grind", type=float, default=0.6, help="deepest grind at one spot, mm")
+    s.add_argument("--max-trim", type=float, default=2.0, help="most trimmed off each end, mm")
+    s.add_argument("--thickness-tol", type=float, default=0.05, help="stock thickness tolerance (1 sigma), mm")
+    s.add_argument("--cut-tol", type=float, default=0.03, help="cut depth error (1 sigma), mm")
+    s.add_argument("--reference", choices=["cut-face", "top"], default="cut-face",
+                   help="CNC zeroed on the face being cut (stock error goes into the centre) or on the playing surface")
+    s.add_argument("--tap-tested", action="store_true", help="stock stiffness measured (no batch spread)")
+    s.set_defaults(fn=cmd_tunability)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

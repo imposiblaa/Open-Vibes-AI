@@ -32,6 +32,18 @@ export interface BarRow {
   nearby_modes?: NearbyMode[]
   kind?: string
   warnings?: string[]
+  tunability?: Tunability | null
+}
+
+export interface Tunability {
+  envelope_down_cents: number[]
+  envelope_up_cents: number[]
+  expected_error_std: number[]
+  suggested_aim_cents: number[]
+  fixable_fraction: number
+  fixable_with_aim: number
+  aim_applied: boolean
+  cnc_targets: number[] | null
 }
 
 export interface Project {

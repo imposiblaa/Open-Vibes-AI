@@ -30,6 +30,7 @@ class Project:
     damping: Damping = field(default_factory=Damping)
     use_3d: bool = True
     keep_clear_cents: float = 0.0   # push twisting / side modes at least this far from the partials
+    tunability: dict = field(default_factory=dict)   # [tunability] table: budget, tolerances, aim
     out: str = "out"
     source: str | None = None
 
@@ -90,4 +91,5 @@ def load(path: str) -> Project:
     return Project(_material(cfg), bars, mach, family, cut, float(tun.get("tolerance_cents", 1.0)), a4, mal,
                    float(st.get("position", 0.5)), float(st.get("offset_mm", 0.0)), damping,
                    bool(cfg.get("solver", {}).get("use_3d", True)), float(tun.get("keep_clear_cents", 0.0)),
+                   dict(cfg.get("tunability", {})),
                    str((path.parent / cfg.get("output", "out")).resolve()), str(path))

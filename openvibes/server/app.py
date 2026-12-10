@@ -122,7 +122,8 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
             row |= {"status": "3D verified" if d["model"] == "3d" else "1D optimized", "freqs": d["freqs"],
                     "errors_cents": d["errors_cents"], "min_thickness": d["min_thickness"],
                     "nearby_modes": d["nearby_modes"], "kind": d["profile"]["kind"],
-                    "warnings": d.get("warnings", []), "space_mapping": d.get("space_mapping", [])}
+                    "warnings": d.get("warnings", []), "space_mapping": d.get("space_mapping", []),
+                    "tunability": d.get("tunability")}
         return row
 
     @app.get("/healthz")
