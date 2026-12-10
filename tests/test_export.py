@@ -13,9 +13,15 @@ def test_step_solid_matches_profile(tmp_path):
     gmsh.initialize(["-noenv"])
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.open(str(p))
-    vol = gmsh.model.occ.getMass(3, gmsh.model.getEntities(3)[0][1])
+    # compare the side face's area with the profile's (OCC's volume integral of
+    # spline-bounded solids is only ~0.2% accurate; its face areas are exact)
+    sides = [gmsh.model.occ.getMass(2, t) for _, t in gmsh.model.getEntities(2)
+             if abs(gmsh.model.getBoundingBox(2, t)[4] - gmsh.model.getBoundingBox(2, t)[1]) < 1e-3]
+    zmin = gmsh.model.getBoundingBox(3, gmsh.model.getEntities(3)[0][1])[2]
     gmsh.finalize()
-    assert vol == pytest.approx(BAR.volume(), rel=2e-3)
+    assert len(sides) == 2
+    assert sides[0] * BAR.width == pytest.approx(BAR.volume(20001), rel=1e-4)
+    assert zmin > -1e-4  # never cuts outside the stock
 
 
 def test_dxf_and_csv(tmp_path):

@@ -2,11 +2,28 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import os
+import sys
 
 import numpy as np
 
 from .geometry import Profile
+
+
+@contextlib.contextmanager
+def _quiet():
+    sys.stdout.flush()
+    saved = os.dup(1)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, 1)
+        yield
+    finally:
+        os.dup2(saved, 1)
+        os.close(saved)
+        os.close(devnull)
 
 
 def outline(profile: Profile, n: int = 401) -> np.ndarray:
@@ -48,26 +65,40 @@ def write_dxf(profile: Profile, path: str, n: int = 401, nodes=None):
         fh.write("\n".join(out) + "\n")
 
 
-def write_step(profile: Profile, path: str, n: int = 81, hole_diameter: float | None = None, nodes=None):
+def write_step(profile: Profile, path: str, n: int = 161, hole_diameter: float | None = None, nodes=None):
     """STEP (ISO 10303) solid of the bar via gmsh's OpenCASCADE kernel: the
-    bottom is a B-spline through the profile, extruded across the width.
+    bottom is a set of interpolating splines through the profile (lines where the
+    stock is uncut), extruded across the width.
     Optionally drills cord holes across the width at the nodes, at mid-height of
     the remaining material."""
     import gmsh
 
     L, b, H = profile.length, profile.width, profile.thickness
-    x = np.linspace(0, L, n)
-    zb = H - profile.h(x)
+    edges = [0.0] + [v for v in profile.breaks if 1e-6 < v < L - 1e-6] + [L]
     gmsh.initialize(["-noenv"])
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.option.setNumber("General.Verbosity", 0)
         gmsh.model.add("bar")
         o = gmsh.model.occ
-        pts = [o.addPoint(xi, 0, zi) for xi, zi in zip(x, zb)]
+        # bottom curve: a straight line where the stock is uncut, else an
+        # interpolating spline, split at the shape's corners so it can't overshoot
+        curves, prev = [], None
+        for a, c in zip(edges[:-1], edges[1:]):
+            k = max(int(n * (c - a) / L), 8)
+            xs = np.linspace(a, c, k)
+            zs = H - profile.h(xs)
+            if prev is None:
+                prev = first = o.addPoint(xs[0], 0, zs[0])
+            pts = [prev]
+            pts += [o.addPoint(xi, 0, zi) for xi, zi in zip(xs[1:], zs[1:])]
+            flat = np.ptp(zs) < 1e-9 or np.allclose(np.diff(zs, 2), 0, atol=1e-9)
+            curves.append(o.addLine(pts[0], pts[-1]) if flat else o.addSpline(pts))
+            if flat:
+                o.remove([(0, t) for t in pts[1:-1]])
+            prev = pts[-1]
         ptr, ptl = o.addPoint(L, 0, H), o.addPoint(0, 0, H)
-        curves = [o.addSpline(pts) if np.ptp(zb) > 1e-9 else o.addLine(pts[0], pts[-1]),
-                  o.addLine(pts[-1], ptr), o.addLine(ptr, ptl), o.addLine(ptl, pts[0])]
+        curves += [o.addLine(prev, ptr), o.addLine(ptr, ptl), o.addLine(ptl, first)]
         face = o.addPlaneSurface([o.addCurveLoop(curves)])
         vol = [t for d, t in o.extrude([(2, face)], 0, b, 0) if d == 3]
         if hole_diameter and nodes is not None:
@@ -77,6 +108,7 @@ def write_step(profile: Profile, path: str, n: int = 81, hole_diameter: float | 
                 cyls.append((3, o.addCylinder(xn, -1, zc, 0, b + 2, 0, hole_diameter / 2)))
             o.cut([(3, vol[0])], cyls)
         o.synchronize()
-        gmsh.write(path)
+        with _quiet():  # OpenCASCADE's STEP writer prints a banner straight to stdout
+            gmsh.write(path)
     finally:
         gmsh.finalize()

@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
+import math
+
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
@@ -27,6 +29,7 @@ class Profile:
     thickness_fn: Callable[[np.ndarray], np.ndarray]
     kind: str = "custom"
     params: dict = field(default_factory=dict)
+    breaks: list = field(default_factory=list)  # x where the shape has corners (e.g. where the cut starts)
 
     def h(self, x) -> np.ndarray:
         x = np.asarray(x, dtype=float)
@@ -89,7 +92,8 @@ def arc(length: float, width: float, thickness: float, depth: float, chord: floa
         return thickness - cut
 
     return Profile(length, width, thickness, fn, kind="arc",
-                   params={"depth": depth, "chord": chord, "radius": R})
+                   params={"depth": depth, "chord": chord, "radius": R},
+                   breaks=[c - chord / 2.0, c + chord / 2.0])
 
 
 def flat_fillet(length: float, width: float, thickness: float, flat: float, radius: float,
@@ -115,8 +119,11 @@ def flat_fillet(length: float, width: float, thickness: float, flat: float, radi
         h[on_arc] = np.minimum(floor + rise, thickness)
         return h
 
+    run = math.sqrt(max(radius ** 2 - (radius - depth) ** 2, 0.0)) if depth < radius else radius
+    brk = [c - flat / 2 - run, c - flat / 2, c + flat / 2, c + flat / 2 + run]
     return Profile(length, width, thickness, fn, kind="flat_fillet",
-                   params={"flat": flat, "radius": radius, "floor": floor})
+                   params={"flat": flat, "radius": radius, "floor": floor},
+                   breaks=sorted({round(b, 9) for b in brk if 0 < b < length}))
 
 
 def spline(length: float, width: float, thickness: float, start: float,
@@ -142,7 +149,8 @@ def spline(length: float, width: float, thickness: float, start: float,
         return np.where(u <= start, thickness, interp(np.clip(x, start, 2 * c - start)))
 
     return Profile(length, width, thickness, fn, kind="spline",
-                   params={"start": start, "knots": [float(k) for k in knots]})
+                   params={"start": start, "knots": [float(k) for k in knots]},
+                   breaks=[start, length - start] if start > 0 else [])
 
 
 def from_samples(length: float, width: float, thickness: float, xs, hs, kind="samples") -> Profile:
