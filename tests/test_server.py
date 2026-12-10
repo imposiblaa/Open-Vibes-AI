@@ -64,3 +64,18 @@ def test_optimize_job_writes_files(client):
     assert client.get("/api/bars/F3/files/F3.json").status_code == 200
     assert client.get("/api/bars/F3/files/..%2F..%2Fp.toml").status_code == 404
     assert client.get("/api/project").json()["bars"][0]["status"] == "3D verified"
+
+
+@pytest.mark.skipif(shutil.which("ccx") is None, reason="CalculiX not installed")
+def test_modes3d_after_design(client):
+    assert client.get("/api/bars/F3/modes3d").status_code == 409
+    job = client.post("/api/bars/F3/optimize", json={"use_3d": False}).json()["job"]
+    for _ in range(240):
+        if client.get(f"/api/jobs/{job}").json()["status"] in ("done", "failed"):
+            break
+        time.sleep(0.5)
+    m = client.get("/api/bars/F3/modes3d").json()
+    assert len(m["vertices"]) % 3 == 0 and len(m["quads"]) % 4 == 0
+    fams = [x["family"] for x in m["modes"]]
+    assert fams[0] == "bending" and "torsion" in fams
+    assert len(m["modes"][0]["u"]) == len(m["vertices"])
