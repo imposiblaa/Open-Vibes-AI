@@ -12,6 +12,7 @@
   openvibes ui                         graphical interface in your browser
   openvibes resonators                 resonator tube lengths
   openvibes tunability out/F3/F3.json  hand-tuning range vs expected CNC error
+  openvibes resize                     blank sizes for bars that can't reach their targets
   openvibes widths --inches --candidates 1.5 1.625 1.75   pick widths that keep stray modes clear
   openvibes materials                  list material presets
 """
@@ -270,6 +271,33 @@ def cmd_tunability(args):
         print(f"  {k:>14}: " + "  ".join(f"{x:5.1f}" for x in v))
 
 
+def cmd_resize(args):
+    from . import feasibility, resize
+
+    p = _project(args)
+    notes = args.notes
+    if not notes:
+        print("finding the bars that can't reach their targets ...")
+        rows = feasibility.survey(p, None, args.jobs, log=None)
+        notes = [r.note for r in rows if not resize.fits(r, 0.0)]
+        if not notes:
+            print("every bar can reach its targets as it is")
+            return
+    th = args.thickness or None
+    for n in notes:
+        b = p.bar(n)
+        opts = resize.suggest(b, p.material, p.family, p.machining, p.family_kw, th, jobs=args.jobs)
+        print(f"{n}: now {b.length:g} x {b.width:g} x {b.thickness:g} mm")
+        for o in opts:
+            if o.reachable:
+                same = abs(o.change_pct) < 0.01
+                print(f"   {o.thickness:6.3f} mm stock: {'reachable as is' if same else f'length {o.length:.0f} mm ({o.change_pct:+.0f}%)'}")
+            else:
+                print(f"   {o.thickness:6.3f} mm stock: not reachable within -25%..+6% length")
+    print("\nshorter or thicker bars reach higher 2nd/3rd partial ratios; the fundamental is then met by a deeper cut."
+          "\nre-check width for the stray modes afterwards: openvibes widths")
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -379,6 +407,12 @@ def main(argv=None):
                    help="CNC zeroed on the face being cut (stock error goes into the centre) or on the playing surface")
     s.add_argument("--tap-tested", action="store_true", help="stock stiffness measured (no batch spread)")
     s.set_defaults(fn=cmd_tunability)
+
+    s = sub.add_parser("resize", help="suggest blank sizes for bars that can't reach their targets")
+    s.add_argument("notes", nargs="*", help="bars to check (default: every bar that's out of reach)")
+    s.add_argument("--thickness", type=float, nargs="+", help="stock thicknesses to consider, mm")
+    s.add_argument("-j", "--jobs", type=int)
+    s.set_defaults(fn=cmd_resize)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

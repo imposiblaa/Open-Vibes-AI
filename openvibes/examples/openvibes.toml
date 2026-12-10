@@ -3,7 +3,7 @@
 output = "out"
 
 [material]
-preset = "6061-T6"          # see `openvibes materials`; or set your own below
+preset = "2024-T3"          # see `openvibes materials`; or set your own below
 # E_MPa = 68900             # Young's modulus (calibrate with `openvibes calibrate`)
 # density_kg_m3 = 2700
 # nu = 0.33
