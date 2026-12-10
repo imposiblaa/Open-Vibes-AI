@@ -1,0 +1,175 @@
+"""openvibes command line.
+
+  openvibes init [DIR]                 write an example project file
+  openvibes tune F3 [G3 ...]           design bars from the project file
+  openvibes batch [-j N]               design every bar, in parallel
+  openvibes check out/F3/F3.json       3D modal check of a saved design
+  openvibes strike out/F3/F3.json      simulate a mallet strike, write a WAV
+  openvibes calibrate ...              material stiffness from a tap test
+  openvibes materials                  list material presets
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+
+EXAMPLES = Path(__file__).parent / "examples"
+
+
+def _project(args):
+    from . import config
+
+    path = args.config
+    if not os.path.exists(path):
+        sys.exit(f"no project file {path!r}: run `openvibes init` to make one, or pass -c FILE")
+    p = config.load(path)
+    if getattr(args, "no_3d", False):
+        p.use_3d = False
+    if getattr(args, "out", None):
+        p.out = os.path.abspath(args.out)
+    return p
+
+
+def cmd_init(args):
+    dest = Path(args.dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in EXAMPLES.glob("*.toml"):
+        target = dest / f.name
+        if target.exists() and not args.force:
+            print(f"exists, left alone: {target}")
+            continue
+        shutil.copy(f, target)
+        print(f"wrote {target}")
+    print("edit openvibes.toml, then: openvibes tune F3")
+
+
+def cmd_tune(args):
+    from .pipeline import design_bar
+
+    p = _project(args)
+    for note in args.notes:
+        design_bar(p, p.bar(note))
+
+
+def cmd_batch(args):
+    from .pipeline import design_all
+
+    p = _project(args)
+    rows = design_all(p, args.notes or None, args.jobs)
+    worst = max(rows, key=lambda r: np.max(np.abs(r["errors_cents"])))
+    print(f"\n{len(rows)} bars -> {p.out}/summary.csv, set_overview.png")
+    print(f"worst bar: {worst['note']} ({np.max(np.abs(worst['errors_cents'])):.2f} cents)")
+
+
+def cmd_check(args):
+    from . import design, fem3d
+
+    d = design.load(args.design)
+    r = fem3d.solve(d["profile_obj"], args.material or d["material"]["name"].replace(" (calibrated)", ""),
+                    n_modes=args.modes)
+    print(r.table())
+    print(f"{r.n_nodes} nodes, {r.n_elements} elements, {r.seconds:.1f} s")
+
+
+def cmd_strike(args):
+    from . import design, strike
+
+    d = design.load(args.design)
+    prof = d["profile_obj"]
+    override = {("bending", i): f for i, f in enumerate(d["freqs"])}
+    for m in d.get("other_modes", []):
+        if m["family"] == "torsion":
+            override[("torsion", m["index"])] = m["freq"]
+    mat = d["material"]
+    from .materials import Material
+    material = Material(mat["name"], mat["E_MPa"], mat["nu"], mat["density_kg_m3"] * 1e-12)
+    s = strike.simulate(prof, material, args.mallet, speed=args.speed, x_strike=args.at * prof.length,
+                        y_offset=args.offset, freqs_override=override)
+    print(s.table(args.modes))
+    out = args.wav or os.path.splitext(args.design)[0] + f"_{args.mallet}_{args.at:.2f}.wav"
+    s.write_wav(out, seconds=args.seconds)
+    print(f"wrote {out}")
+
+
+def cmd_calibrate(args):
+    from . import calibrate
+
+    if args.wav:
+        print("strongest peaks (Hz, dB):")
+        for f, db in calibrate.peaks_from_wav(args.wav):
+            print(f"  {f:9.2f}  {db:6.1f}")
+        if not args.freq:
+            return
+    m = calibrate.from_tap(args.length, args.width, args.thickness, args.freq, args.material, args.mass)
+    print(f"effective E = {m.E:.0f} MPa, density = {m.rho * 1e12:.0f} kg/m^3, nu = {m.nu}")
+    print("put these in [material] as E_MPa / density_kg_m3 in your project file")
+
+
+def cmd_materials(args):
+    from .materials import MATERIALS
+
+    for m in MATERIALS.values():
+        print(f"{m.name:<10} E {m.E:>8.0f} MPa   nu {m.nu:.2f}   density {m.rho * 1e12:>6.0f} kg/m^3")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="openvibes", description="Design and tune mallet-percussion bars.")
+    ap.add_argument("-c", "--config", default="openvibes.toml", help="project file (default openvibes.toml)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("init", help="write example project files")
+    s.add_argument("dir", nargs="?", default=".")
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_init)
+
+    for name, fn, hlp in (("tune", cmd_tune, "design the named bars"), ("batch", cmd_batch, "design every bar")):
+        s = sub.add_parser(name, help=hlp)
+        s.add_argument("notes", nargs="+" if name == "tune" else "*")
+        s.add_argument("--no-3d", action="store_true", help="1D model only (seconds, ~10-25 cents less accurate)")
+        s.add_argument("--out", help="output folder (default from the project file)")
+        if name == "batch":
+            s.add_argument("-j", "--jobs", type=int, default=None)
+        s.set_defaults(fn=fn)
+
+    s = sub.add_parser("check", help="3D modal analysis of a saved design")
+    s.add_argument("design")
+    s.add_argument("--modes", type=int, default=14)
+    s.add_argument("--material")
+    s.set_defaults(fn=cmd_check)
+
+    s = sub.add_parser("strike", help="simulate a mallet strike on a saved design")
+    s.add_argument("design")
+    s.add_argument("--mallet", default="medium", choices=["soft", "medium", "hard", "rubber"])
+    s.add_argument("--at", type=float, default=0.5, help="strike position, fraction of length (0.5 = centre)")
+    s.add_argument("--offset", type=float, default=0.0, help="mm off the centreline (excites twisting)")
+    s.add_argument("--speed", type=float, default=1.5, help="mallet speed, m/s")
+    s.add_argument("--seconds", type=float, default=4.0)
+    s.add_argument("--modes", type=int, default=10)
+    s.add_argument("--wav")
+    s.set_defaults(fn=cmd_strike)
+
+    s = sub.add_parser("calibrate", help="effective stiffness from a tap test of an uncut blank")
+    s.add_argument("--length", type=float, required=True)
+    s.add_argument("--width", type=float, required=True)
+    s.add_argument("--thickness", type=float, required=True)
+    s.add_argument("--freq", type=float, help="measured lowest partial, Hz")
+    s.add_argument("--mass", type=float, help="blank mass, g (sets density)")
+    s.add_argument("--material", default="6061-T6")
+    s.add_argument("--wav", help="recording of the tap, to read its peaks")
+    s.set_defaults(fn=cmd_calibrate)
+
+    s = sub.add_parser("materials", help="list material presets")
+    s.set_defaults(fn=cmd_materials)
+
+    args = ap.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

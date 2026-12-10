@@ -1,0 +1,229 @@
+# Open Vibes project file. Every length is in mm, every frequency in Hz.
+
+output = "out"
+
+[material]
+preset = "6061-T6"          # see `openvibes materials`; or set your own below
+# E_MPa = 68900             # Young's modulus (calibrate with `openvibes calibrate`)
+# density_kg_m3 = 2700
+# nu = 0.33
+
+[tuning]
+a4 = 442                    # concert pitch
+ratios = [1, 4, 10]         # partials relative to the fundamental (classic vibraphone / marimba)
+weights = [4, 1, 1]         # how much each partial matters when they can't all be exact
+tolerance_cents = 1.0       # stop refining once every partial is within this
+
+[stock]
+thickness = 12.7            # 1/2" bar stock
+
+[machining]
+min_thickness = 2.0         # never thinner than this
+tool_radius = 3.175         # ball-end mill radius: no concave curve tighter than this
+end_margin = 5.0            # leave the ends uncut at least this far in
+max_start_fraction = 0.4    # the cut may start no further in than this fraction of the length
+
+[cut]
+family = "spline"           # spline (free-form, most capable) | flat_fillet | arc
+knots = 6                   # spline only: thickness control points from the cut's start to the centre
+
+[strike]
+mallet = "medium"           # soft | medium | hard | rubber
+position = 0.5              # fraction of the length from the end (0.5 = centre)
+offset_mm = 0.0             # off the centreline: excites twisting modes
+
+[damping]                   # loss factor eta = eta0 + eta_air * f/1kHz; estimates until you measure a bar
+eta0 = 3.0e-4
+eta_air = 1.0e-4
+# q = [9000, 3000, 1200]    # measured Q of each partial, overrides the model
+
+[solver]
+use_3d = true               # refine every bar against the 3D CalculiX model
+
+# The bars. Each takes note, length, width; optionally thickness, ratios, weights,
+# or explicit targets = [f1, f2, f3] in Hz.
+
+[[bars]]
+note = "F3"
+length = 365
+width = 57.15
+
+[[bars]]
+note = "Gb3"
+length = 356
+width = 57.15
+
+[[bars]]
+note = "G3"
+length = 353
+width = 57.15
+
+[[bars]]
+note = "Ab3"
+length = 350
+width = 57.15
+
+[[bars]]
+note = "A3"
+length = 344
+width = 57.15
+
+[[bars]]
+note = "Bb3"
+length = 339
+width = 57.15
+
+[[bars]]
+note = "B3"
+length = 331
+width = 57.15
+
+[[bars]]
+note = "C4"
+length = 323
+width = 50.8
+
+[[bars]]
+note = "Db4"
+length = 320
+width = 50.8
+
+[[bars]]
+note = "D4"
+length = 312
+width = 50.8
+
+[[bars]]
+note = "Eb4"
+length = 306
+width = 50.8
+
+[[bars]]
+note = "E4"
+length = 303
+width = 50.8
+
+[[bars]]
+note = "F4"
+length = 292
+width = 50.8
+
+[[bars]]
+note = "Gb4"
+length = 288
+width = 44.45
+
+[[bars]]
+note = "G4"
+length = 284
+width = 44.45
+
+[[bars]]
+note = "Ab4"
+length = 280
+width = 44.45
+
+[[bars]]
+note = "A4"
+length = 277
+width = 44.45
+
+[[bars]]
+note = "Bb4"
+length = 273
+width = 44.45
+
+[[bars]]
+note = "B4"
+length = 265
+width = 44.45
+
+[[bars]]
+note = "C5"
+length = 257
+width = 44.45
+
+[[bars]]
+note = "Db5"
+length = 250
+width = 44.45
+
+[[bars]]
+note = "D5"
+length = 249
+width = 44.45
+
+[[bars]]
+note = "Eb5"
+length = 244
+width = 44.45
+
+[[bars]]
+note = "E5"
+length = 239
+width = 44.45
+
+[[bars]]
+note = "F5"
+length = 229
+width = 44.45
+
+[[bars]]
+note = "Gb5"
+length = 228
+width = 38.1
+
+[[bars]]
+note = "G5"
+length = 225
+width = 38.1
+
+[[bars]]
+note = "Ab5"
+length = 220
+width = 38.1
+
+[[bars]]
+note = "A5"
+length = 216
+width = 38.1
+
+[[bars]]
+note = "Bb5"
+length = 211
+width = 38.1
+
+[[bars]]
+note = "B5"
+length = 208
+width = 38.1
+
+[[bars]]
+note = "C6"
+length = 201
+width = 38.1
+
+[[bars]]
+note = "Db6"
+length = 198
+width = 38.1
+
+[[bars]]
+note = "D6"
+length = 191
+width = 38.1
+
+[[bars]]
+note = "Eb6"
+length = 190
+width = 38.1
+
+[[bars]]
+note = "E6"
+length = 186
+width = 38.1
+
+[[bars]]
+note = "F6"
+length = 179
+width = 38.1

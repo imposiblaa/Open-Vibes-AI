@@ -69,7 +69,7 @@ class SplineFamily(Family):
 
     name = "spline"
 
-    def __init__(self, bar, mach, knots: int = 6, smooth: float = 0.02):
+    def __init__(self, bar, mach, knots: int = 6, smooth: float = 0.3):
         super().__init__(bar, mach)
         self.knots = knots
         self.n = knots + 1

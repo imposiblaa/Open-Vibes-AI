@@ -138,6 +138,11 @@ def spline(length: float, width: float, thickness: float, start: float,
     start = float(np.clip(start, 0.0, c * 0.95))
     xs = np.concatenate([[start], start + (c - start) * np.arange(1, len(knots) + 1) / len(knots)])
     hs = np.concatenate([[thickness], np.minimum(knots, thickness)])
+    if start > 1e-6:
+        # a full-thickness point at the end makes PCHIP's slope zero where the
+        # cut begins, so the cut blends in tangentially instead of with a corner
+        xs = np.concatenate([[0.0], xs])
+        hs = np.concatenate([[thickness], hs])
     # mirror about the centre so the curve has zero slope there
     xm = np.concatenate([xs, 2 * c - xs[-2::-1]])
     hm = np.concatenate([hs, hs[-2::-1]])
