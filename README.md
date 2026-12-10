@@ -50,6 +50,23 @@ Each bar writes `out/<note>/`:
 
 `batch` also writes `summary.csv` and `set_overview.png`.
 
+### The graphical interface
+
+```bash
+pip install -e '.[fem3d,ui]'
+openvibes ui            # opens http://localhost:8765
+```
+
+It has five screens:
+
+- **All bars:** every bar's partial errors, status, and the modes that sit near its partials, plus a chart of target and achieved ratios across the set. *Design every bar* runs the batch with a live log.
+- **Bar editor:** the cut drawn to scale, with draggable control points. The partials update live as you drag, because the 1D model answers in milliseconds, and once a bar has had a 3D check they include its 3D correction. From here you can optimize, or check a hand-edited shape in 3D and save it.
+- **Strike lab:** mallet presets or your own mass, felt and contact time, and where to strike, along the bar and off its centreline. It shows the partial levels, the contact pulse and its spectrum, and the decay times. *Play* synthesises the strike in your browser.
+- **Modes:** an animated 3D view of each bending, twisting and side-to-side mode.
+- **Files:** downloads, node positions and the hand-tuning advice.
+
+On a home server, `openvibes ui --host <tailnet IP>` serves it over Tailscale. The API's interactive docs are at `/docs`.
+
 ### The project file
 
 Everything lives in one TOML file (see [openvibes/examples/openvibes.toml](openvibes/examples/openvibes.toml)):
@@ -63,6 +80,7 @@ Everything lives in one TOML file (see [openvibes/examples/openvibes.toml](openv
 
 ## What it found so far (6061-T6, 12.7 mm stock, the original bar lengths)
 
+- **On 1/2" stock, 15 of the 37 bars can't fully reach the original schedule** (Bb4, D5–E5, Gb5–E6), checked in 3D. **On 5/8" (15.9 mm) stock, every bar can**, with margin. The limit is the stock thickness, not the machining limits: a looser cutter, a thinner minimum or more spline points barely move it.
 - **1:4:10 is reachable up to about Gb4.** Above that, the third partial can't get to 10× while the second stays at 4×: the reachable ceiling falls to about 9× by C5 and about 7× by C6. Above about Db6, even a 4× second partial is out of reach. The original OpenVibes schedule (third partial falling from 11× to 6.7×, second from 4× to 3.5×) sits just inside these limits. `openvibes feasibility` draws the whole picture.
 - **The 3D model reads 8–25 cents higher than the 1D model** on a deep undercut, because the bar is wide enough to act partly like a plate. Space mapping closes that gap in two or three 3D solves.
 - **The three-number flat-with-fillets cut can't reach a true 1:4:10 on F3** (about 47 cents off at its largest fillet). The free-form spline can.
@@ -86,6 +104,8 @@ openvibes/
   config.py       the project file
   pipeline.py     one bar end to end, or the whole set in parallel
   cli.py          the openvibes command
+  server/         FastAPI app + job queue; static/ holds the built web UI
+frontend/         the web UI's source (Svelte + TypeScript + Vite)
 ```
 
 ### Accuracy, honestly

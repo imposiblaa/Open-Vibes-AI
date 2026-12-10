@@ -1,0 +1,149 @@
+// Typed client for the Python server. Every call is a plain HTTP request with a
+// JSON body; the shapes below mirror openvibes/server/app.py.
+
+export interface ProfileD {
+  kind: string
+  length: number
+  width: number
+  thickness: number
+  params: Record<string, any>
+  samples?: { x: number[]; h: number[] }
+}
+
+export interface NearbyMode {
+  family: string
+  index: number
+  freq: number
+  partial: number
+  cents_from_partial: number
+}
+
+export interface BarRow {
+  note: string
+  length: number
+  width: number
+  thickness: number
+  targets: number[]
+  ratios: number[]
+  status: string
+  freqs?: number[]
+  errors_cents?: number[]
+  min_thickness?: number
+  nearby_modes?: NearbyMode[]
+  kind?: string
+  warnings?: string[]
+}
+
+export interface Project {
+  path: string
+  out: string
+  a4: number
+  family: string
+  material: { name: string; E_MPa: number; nu: number; density_kg_m3: number }
+  machining: { min_thickness: number; tool_radius: number; end_margin: number; max_start_fraction: number }
+  tolerance_cents: number
+  use_3d: boolean
+  strike: { mallet: string; at: number; offset_mm: number }
+  mallets: Record<string, { name: string; mass_g: number; exponent: number; contact_ms: number }>
+  bars: BarRow[]
+}
+
+export interface BarDetail extends BarRow {
+  profile: ProfileD
+  design: any | null
+}
+
+export interface Evaluation {
+  freqs: number[]
+  ratios: number[]
+  targets?: number[]
+  errors_cents?: number[]
+  correction?: string
+  correction_cents?: number[]
+  nearby?: NearbyMode[]
+  min_thickness: number
+  min_concave_radius: number
+  nodes_mm: number[]
+  others: { family: string; index: number; freq: number }[]
+  x: number[]
+  h: number[]
+  shapes: number[][]
+  family_shapes?: Record<string, { freq: number; shape: number[] }[]>
+  limits: { min_thickness: number; tool_radius: number }
+}
+
+export interface StrikeMode {
+  freq: number
+  family: string
+  index: number
+  level_db: number
+  t60: number
+  sigma: number
+  amp: number
+  phase: number
+}
+
+export interface StrikeData {
+  modes: StrikeMode[]
+  contact_ms: number
+  peak_force: number
+  force_t_ms: number[]
+  force_N: number[]
+  mallet: { name: string; mass_g: number; exponent: number; contact_ms: number }
+  x_mm: number
+  used_3d_freqs: boolean
+  nodes: Record<string, number[]>
+}
+
+export interface JobView {
+  id: string
+  kind: string
+  title: string
+  status: 'queued' | 'running' | 'done' | 'failed'
+  log: string[]
+  log_len: number
+  error: string | null
+  result: any
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`./api${path}`, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  project: () => call<Project>('GET', '/project'),
+  reload: () => call('POST', '/project/reload'),
+  bar: (note: string) => call<BarDetail>('GET', `/bars/${note}`),
+  evaluate: (note: string | null, profile: ProfileD, families = false) =>
+    call<Evaluation>('POST', '/evaluate', { note, profile, families }),
+  strike: (body: Record<string, unknown>) => call<StrikeData>('POST', '/strike', body),
+  optimize: (note: string, use_3d = true, family?: string) =>
+    call<{ job: string }>('POST', `/bars/${note}/optimize`, { use_3d, family }),
+  save: (note: string, profile: ProfileD) => call<{ job: string }>('POST', `/bars/${note}/save`, { profile }),
+  batch: (use_3d = true) => call<{ job: string }>('POST', `/batch?use_3d=${use_3d}`),
+  files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
+  fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
+  setFileUrl: (name: string) => `./api/set/${name}`,
+}
+
+/** Follow a job over a WebSocket; calls onUpdate with each new chunk of log. */
+export function followJob(id: string, onUpdate: (v: JobView) => void): () => void {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  const base = location.pathname.replace(/[^/]*$/, '')
+  const ws = new WebSocket(`${proto}://${location.host}${base}api/jobs/${id}/ws`)
+  ws.onmessage = (ev) => onUpdate(JSON.parse(ev.data))
+  return () => ws.close()
+}
+
+export const fmt = {
+  hz: (f: number) => (f >= 1000 ? f.toFixed(1) : f.toFixed(2)),
+  cents: (c: number) => `${c >= 0 ? '+' : ''}${c.toFixed(Math.abs(c) < 10 ? 2 : 0)}`,
+  centsClass: (c: number | undefined) =>
+    c === undefined ? '' : Math.abs(c) <= 2 ? 'good' : Math.abs(c) <= 5 ? 'warn' : 'bad',
+}

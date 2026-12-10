@@ -71,14 +71,11 @@ def write_step(profile: Profile, path: str, n: int = 161, hole_diameter: float |
     stock is uncut), extruded across the width.
     Optionally drills cord holes across the width at the nodes, at mid-height of
     the remaining material."""
-    import gmsh
+    from ._gmsh import session
 
     L, b, H = profile.length, profile.width, profile.thickness
     edges = [0.0] + [v for v in profile.breaks if 1e-6 < v < L - 1e-6] + [L]
-    gmsh.initialize(["-noenv"])
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        gmsh.option.setNumber("General.Verbosity", 0)
+    with session() as gmsh:
         gmsh.model.add("bar")
         o = gmsh.model.occ
         # bottom curve: a straight line where the stock is uncut, else an
@@ -110,5 +107,3 @@ def write_step(profile: Profile, path: str, n: int = 161, hole_diameter: float |
         o.synchronize()
         with _quiet():  # OpenCASCADE's STEP writer prints a banner straight to stdout
             gmsh.write(path)
-    finally:
-        gmsh.finalize()

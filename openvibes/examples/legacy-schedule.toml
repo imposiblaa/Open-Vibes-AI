@@ -2,7 +2,7 @@
 # third partial falling from ~11x to ~6.7x the fundamental up the range.
 # Open Vibes project file. Every length is in mm, every frequency in Hz.
 
-output = "out"
+output = "out-legacy"
 
 [material]
 preset = "6061-T6"          # see `openvibes materials`; or set your own below

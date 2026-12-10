@@ -88,16 +88,13 @@ def ccx_path() -> str:
 # ---------------------------------------------------------------------------
 
 def build_mesh(profile: Profile, inp_path: str, s: Mesh3DSettings) -> None:
-    import gmsh
+    from ._gmsh import session
 
     L, b, H = profile.length, profile.width, profile.thickness
     xs = np.linspace(0.0, L, s.profile_points)
     zb = H - profile.h(xs)  # bottom surface height
 
-    gmsh.initialize(["-noenv"])
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        gmsh.option.setNumber("General.Verbosity", 0)
+    with session() as gmsh:
         gmsh.model.add("bar")
         g = gmsh.model.geo
         bottom_pts = [g.addPoint(x, 0.0, z) for x, z in zip(xs, zb)]
@@ -125,8 +122,6 @@ def build_mesh(profile: Profile, inp_path: str, s: Mesh3DSettings) -> None:
         gmsh.option.setNumber("Mesh.SaveGroupsOfNodes", 0)
         gmsh.model.mesh.generate(3)
         gmsh.write(inp_path)
-    finally:
-        gmsh.finalize()
 
 
 def _read_nodes(inp_text: str) -> tuple[np.ndarray, np.ndarray]:
