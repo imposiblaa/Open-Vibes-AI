@@ -117,6 +117,10 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
                     "warnings": d.get("warnings", []), "space_mapping": d.get("space_mapping", [])}
         return row
 
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True}
+
     # ------------------------------------------------------------------ project
     @app.get("/api/project")
     def get_project():
