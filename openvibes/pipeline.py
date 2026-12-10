@@ -22,7 +22,7 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
     if log:
         log(f"{bar.note}: targets " + ", ".join(f"{t:.2f}" for t in bar.targets) + " Hz")
     res = tune(bar, project.material, project.family, project.machining, project.tolerance_cents,
-               use_3d=project.use_3d, family_kw=project.family_kw, log=log)
+               use_3d=project.use_3d, family_kw=project.family_kw, log=log, clear_cents=project.keep_clear_cents)
     prof = res.profile
     model = BeamModel(project.material)
     full = model.solve(prof, n_modes=max(6, len(bar.targets) + 3))
