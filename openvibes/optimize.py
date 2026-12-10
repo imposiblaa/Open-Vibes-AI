@@ -212,7 +212,7 @@ class Clearance:
         return np.array(res)
 
 
-def _residuals(u, fam, model, targets, weights, tol, mach, clear=None, real_targets=None):
+def _residuals(u, fam, model, targets, weights, tol, mach, clear=None, real_targets=None, anchor=None):
     prof = fam.build(u)
     n_clear = (clear.n_torsion + clear.n_lateral) if (clear and clear.cents > 0) else 0
     try:
@@ -221,6 +221,11 @@ def _residuals(u, fam, model, targets, weights, tol, mach, clear=None, real_targ
         return np.full(len(targets) + fam.n + 2 + n_clear, 1e3)
     r = weights * cents(f, targets) / tol
     reg = fam.regularisation(u)
+    if anchor is not None:
+        # stay close to the previous space-mapping round's shape: the 1D problem has
+        # more knobs than targets, and a different 1D solution would have a
+        # different 1D-to-3D error, undoing the correction just learned
+        reg = np.concatenate([reg, 2.0 * (u - anchor)])
     extra = []
     if n_clear:
         sf = clear.shortfall(model, prof, targets if real_targets is None else real_targets)
@@ -267,15 +272,14 @@ def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining:
     tgt = bar.targets if targets is None else np.asarray(targets, float)
     w = bar.w()
     w = w / w.max()
-    # a warm start (from the previous space-mapping round) is nearly right: one
-    # extra start is plenty as a guard
-    x0s = [warm] if warm is not None else []
-    x0s += list(fam.starts(1 if warm is not None else starts, seed))
+    # a warm start (the previous space-mapping round) is nearly right and is also
+    # the anchor: no other starts, which could land on a different family of shapes
+    x0s = [warm] if warm is not None else list(fam.starts(starts, seed))
     best, good = None, 0
     n_t = len(tgt)
     for x0 in x0s:
         sol = least_squares(_residuals, np.clip(x0, 1e-3, 1 - 1e-3), bounds=(0.0, 1.0), method="trf",
-                            args=(fam, model, tgt, w, tol_cents, mach), x_scale=1.0, diff_step=1e-4,
+                            args=(fam, model, tgt, w, tol_cents, mach, None, None, warm), x_scale=1.0, diff_step=1e-4,
                             xtol=1e-8, ftol=1e-8, max_nfev=60)
         if best is None or sol.cost < best.cost:
             best = sol
