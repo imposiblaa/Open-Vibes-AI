@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openvibes"
+version = "0.1.0"
+description = "Design and tune mallet-percussion bar undercuts: fast beam models, 3D CalculiX checks, mallet-strike simulation."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "scipy>=1.11", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+fem3d = ["gmsh>=4.11"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+openvibes = "openvibes.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["openvibes*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

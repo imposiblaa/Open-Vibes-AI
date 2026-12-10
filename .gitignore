@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# solver scratch and generated output
+runs/
+out/
+*.frd
+*.dat
+*.sta
+*.cvg
+*.12d
+spooles.out
