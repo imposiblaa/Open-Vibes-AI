@@ -1,0 +1,268 @@
+# The original OpenVibes tuning schedule (BarTargets.csv): 1 : 4 at the bottom, with the
+# third partial falling from ~11x to ~6.7x the fundamental up the range.
+# Open Vibes project file. Every length is in mm, every frequency in Hz.
+
+output = "out"
+
+[material]
+preset = "6061-T6"          # see `openvibes materials`; or set your own below
+# E_MPa = 68900             # Young's modulus (calibrate with `openvibes calibrate`)
+# density_kg_m3 = 2700
+# nu = 0.33
+
+[tuning]
+a4 = 442                    # concert pitch
+ratios = [1, 4, 10]         # unused here: every bar below gives explicit targets
+weights = [16, 4, 1]        # priority when a bar can't hit them all: fundamental first, then 2nd, then 3rd
+tolerance_cents = 1.0       # stop refining once every partial is within this
+
+[stock]
+thickness = 12.7            # 1/2" bar stock
+
+[machining]
+min_thickness = 2.0         # never thinner than this
+tool_radius = 3.175         # ball-end mill radius: no concave curve tighter than this
+end_margin = 5.0            # leave the ends uncut at least this far in
+max_start_fraction = 0.4    # the cut may start no further in than this fraction of the length
+
+[cut]
+family = "spline"           # spline (free-form, most capable) | flat_fillet | arc
+knots = 6                   # spline only: thickness control points from the cut's start to the centre
+
+[strike]
+mallet = "medium"           # soft | medium | hard | rubber
+position = 0.5              # fraction of the length from the end (0.5 = centre)
+offset_mm = 0.0             # off the centreline: excites twisting modes
+
+[damping]                   # loss factor eta = eta0 + eta_air * f/1kHz; estimates until you measure a bar
+eta0 = 3.0e-4
+eta_air = 1.0e-4
+# q = [9000, 3000, 1200]    # measured Q of each partial, overrides the model
+
+[solver]
+use_3d = true               # refine every bar against the 3D CalculiX model
+
+# The bars. Each takes note, length, width; optionally thickness, ratios, weights,
+# or explicit targets = [f1, f2, f3] in Hz.
+
+[[bars]]
+note = "F3"
+length = 365
+width = 57.15
+targets = [175.4078, 701.6313, 1954.0431]
+
+[[bars]]
+note = "Gb3"
+length = 356
+width = 57.15
+targets = [185.8381, 743.3524, 2047.2483]
+
+[[bars]]
+note = "G3"
+length = 353
+width = 57.15
+targets = [196.8886, 787.5545, 2144.6289]
+
+[[bars]]
+note = "Ab3"
+length = 350
+width = 57.15
+targets = [208.5962, 834.3849, 2246.3519]
+
+[[bars]]
+note = "A3"
+length = 344
+width = 57.15
+targets = [221.0000, 884.0000, 2352.5892]
+
+[[bars]]
+note = "Bb3"
+length = 339
+width = 57.15
+targets = [234.1413, 936.5654, 2463.5181]
+
+[[bars]]
+note = "B3"
+length = 331
+width = 57.15
+targets = [248.0641, 992.2565, 2579.3210]
+
+[[bars]]
+note = "C4"
+length = 323
+width = 50.8
+targets = [262.8148, 1051.2591, 2700.1853]
+
+[[bars]]
+note = "Db4"
+length = 320
+width = 50.8
+targets = [278.4426, 1113.7702, 2826.3033]
+
+[[bars]]
+note = "D4"
+length = 312
+width = 50.8
+targets = [294.9996, 1179.9984, 2957.8726]
+
+[[bars]]
+note = "Eb4"
+length = 306
+width = 50.8
+targets = [312.5412, 1250.1648, 3095.0955]
+
+[[bars]]
+note = "E4"
+length = 303
+width = 50.8
+targets = [331.1259, 1324.5035, 3238.1792]
+
+[[bars]]
+note = "F4"
+length = 292
+width = 50.8
+targets = [350.8156, 1403.2625, 3387.3354]
+
+[[bars]]
+note = "Gb4"
+length = 288
+width = 44.45
+targets = [371.6762, 1486.7049, 3542.7805]
+
+[[bars]]
+note = "G4"
+length = 284
+width = 44.45
+targets = [393.7772, 1575.1089, 3704.7350]
+
+[[bars]]
+note = "Ab4"
+length = 280
+width = 44.45
+targets = [417.1924, 1668.7698, 3873.4233]
+
+[[bars]]
+note = "A4"
+length = 277
+width = 44.45
+targets = [442.0000, 1768.0000, 4049.0736]
+
+[[bars]]
+note = "Bb4"
+length = 273
+width = 44.45
+targets = [468.2827, 1873.1308, 4231.9175]
+
+[[bars]]
+note = "B4"
+length = 265
+width = 44.45
+targets = [496.1282, 1984.5129, 4422.1893]
+
+[[bars]]
+note = "C5"
+length = 257
+width = 44.45
+targets = [525.6295, 2102.5182, 4620.1260]
+
+[[bars]]
+note = "Db5"
+length = 250
+width = 44.45
+targets = [556.8851, 2227.5404, 4825.9663]
+
+[[bars]]
+note = "D5"
+length = 249
+width = 44.45
+targets = [589.9992, 2359.9969, 5039.9503]
+
+[[bars]]
+note = "Eb5"
+length = 244
+width = 44.45
+targets = [625.0824, 2500.3296, 5262.3186]
+
+[[bars]]
+note = "E5"
+length = 239
+width = 44.45
+targets = [662.2517, 2649.0069, 5493.3119]
+
+[[bars]]
+note = "F5"
+length = 229
+width = 44.45
+targets = [701.6313, 2806.5251, 5733.1694]
+
+[[bars]]
+note = "Gb5"
+length = 228
+width = 38.1
+targets = [743.3524, 2942.4367, 5982.1287]
+
+[[bars]]
+note = "G5"
+length = 225
+width = 38.1
+targets = [787.5545, 3084.5883, 6240.4241]
+
+[[bars]]
+note = "Ab5"
+length = 220
+width = 38.1
+targets = [834.3849, 3233.2415, 6508.2856]
+
+[[bars]]
+note = "A5"
+length = 216
+width = 38.1
+targets = [884.0000, 3388.6667, 6785.9376]
+
+[[bars]]
+note = "Bb5"
+length = 211
+width = 38.1
+targets = [936.5654, 3551.1437, 7073.5973]
+
+[[bars]]
+note = "B5"
+length = 208
+width = 38.1
+targets = [992.2565, 3720.9617, 7371.4732]
+
+[[bars]]
+note = "C6"
+length = 201
+width = 38.1
+targets = [1051.2591, 3898.4191, 7679.7630]
+
+[[bars]]
+note = "Db6"
+length = 198
+width = 38.1
+targets = [1113.7702, 4083.8241, 7998.6521]
+
+[[bars]]
+note = "D6"
+length = 191
+width = 38.1
+targets = [1179.9984, 4277.4943, 8328.3109]
+
+[[bars]]
+note = "Eb6"
+length = 190
+width = 38.1
+targets = [1250.1648, 4479.7572, 8668.8927]
+
+[[bars]]
+note = "E6"
+length = 186
+width = 38.1
+targets = [1324.5035, 4690.9497, 9020.5308]
+
+[[bars]]
+note = "F6"
+length = 179
+width = 38.1
+targets = [1403.2625, 4911.4189, 9383.3359]

@@ -1,5 +1,107 @@
 # Open Vibes AI
 
-Design tools for vibraphone (and other mallet-percussion) bars: choose a material and the partials you want, and get an undercut profile that hits them, checked in 3D, with a simulated mallet strike and files ready for CAM.
+Design tools for vibraphone bars, and for marimba, xylophone and other mallet-percussion bars. You pick a material and the partials you want. It finds an undercut that hits them, checks the result in 3D, simulates a mallet strike, and writes files for CAM.
 
-Work in progress. Built on plain, standard tools: NumPy/SciPy for a fast 1D beam model, [gmsh](https://gmsh.info) for meshing and [CalculiX](http://www.calculix.de) for 3D modal checks. No FreeCAD.
+It's built on plain, standard tools, with no FreeCAD:
+
+| piece | tool |
+|---|---|
+| fast model (~3 ms per design) | a 1D Timoshenko beam finite-element model, NumPy/SciPy |
+| ground truth (~2 s per design) | [gmsh](https://gmsh.info) hex mesh → [CalculiX](http://www.calculix.de) `ccx` 3D modal solve |
+| optimizer | SciPy least squares, corrected against 3D by space mapping |
+| outputs | CSV, DXF (R12), STEP (ISO 10303), WAV, PNG reports |
+
+## Install
+
+You need Python 3.11+ and CalculiX on your `PATH` as `ccx`:
+
+- Debian/Ubuntu: `sudo apt install calculix-ccx`
+- Nix: `nix develop`, using the flake in this repo
+
+Then, from a clone:
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e '.[fem3d,dev]'
+pytest            # ~1.5 min; the 3D tests are skipped if ccx is missing
+```
+
+## Use
+
+```bash
+mkdir mybars && cd mybars
+openvibes init                 # writes openvibes.toml (+ legacy-schedule.toml)
+openvibes feasibility          # which partial ratios each bar can reach; suggests a schedule
+openvibes tune F3              # design one bar: ~10 s
+openvibes batch -j 4           # every bar in the file, in parallel
+openvibes strike out/F3/F3.json --mallet soft --at 0.4   # hit it, write a WAV
+openvibes check out/F3/F3.json # full 3D mode table for a saved design
+openvibes calibrate --length 365 --width 57.15 --thickness 12.7 --freq 492.1 --mass 712
+```
+
+Each bar writes `out/<note>/`:
+
+- `<note>.json`: everything (profile, partials 1D/3D, nodes, nearby modes, strike, hand-tuning map)
+- `<note>_profile.csv`: thickness along the bar
+- `<note>_side.dxf`: the side outline, plus the fundamental's nodes on a NODES layer
+- `<note>.step`: the solid, for CAM
+- `<note>_strike.wav`: the simulated strike
+- `<note>_report.png`: the cut, the mode shapes, the strike spectrum and decay, and where to grind to move each partial
+
+`batch` also writes `summary.csv` and `set_overview.png`.
+
+### The project file
+
+Everything lives in one TOML file (see [openvibes/examples/openvibes.toml](openvibes/examples/openvibes.toml)):
+
+- `[material]`: a preset (`openvibes materials`) or your own `E_MPa`, `density_kg_m3`, `nu`
+- `[tuning]`: `a4`, `ratios` (e.g. `[1, 4, 10]` or `[1, 3, 6]`), `weights`, `tolerance_cents`
+- `[stock]`, `[machining]`: stock thickness, minimum thickness, ball-end mill radius, uncut end margin
+- `[cut]`: `family = "spline"` (free-form, the most capable), `"flat_fillet"` (the original OpenVibes S1 cut) or `"arc"`
+- `[strike]`, `[damping]`: mallet preset, strike position and offset, loss model or measured Q values
+- `[[bars]]`: `note`, `length`, `width`, and optionally `thickness`, `ratios`, `weights`, or explicit `targets` in Hz
+
+## What it found so far (6061-T6, 12.7 mm stock, the original bar lengths)
+
+- **1:4:10 is reachable up to about Gb4.** Above that, the third partial can't get to 10× while the second stays at 4×: the reachable ceiling falls to about 9× by C5 and about 7× by C6. Above about Db6, even a 4× second partial is out of reach. The original OpenVibes schedule (third partial falling from 11× to 6.7×, second from 4× to 3.5×) sits just inside these limits. `openvibes feasibility` draws the whole picture.
+- **The 3D model reads 8–25 cents higher than the 1D model** on a deep undercut, because the bar is wide enough to act partly like a plate. Space mapping closes that gap in two or three 3D solves.
+- **The three-number flat-with-fillets cut can't reach a true 1:4:10 on F3** (about 47 cents off at its largest fillet). The free-form spline can.
+- **On F3 the first twisting mode sits about a semitone below the second partial** (around 660 Hz vs 702 Hz in 3D), and the first side-to-side mode sits about 90 cents below the third. Strikes off the centreline will excite the twisting mode. The reports flag every mode like this within 150 cents of a tuned partial.
+
+## How it works
+
+The design is explained from first principles in the project's technical write-up, including beam theory, the finite element method, 3D FEA, space mapping, the mallet model and damping. The code is organised the same way:
+
+```
+openvibes/
+  geometry.py     bar = width + thickness profile h(x); spline / flat_fillet / arc families
+  beam.py         1D FE: Timoshenko bending (vertical, lateral), torsion, axial
+  fem3d.py        gmsh hex20 mesh -> CalculiX -> classified 3D modes
+  optimize.py     least squares on 1D, space mapping against 3D
+  feasibility.py  reachable ratio ranges per bar, suggested schedule
+  strike.py       Hertz-contact mallet + modal superposition + damping -> levels, T60, WAV
+  analysis.py     nodes, nearby-mode flags, hand-tuning map
+  export.py       CSV, DXF, STEP
+  calibrate.py    material stiffness from a tap test
+  config.py       the project file
+  pipeline.py     one bar end to end, or the whole set in parallel
+  cli.py          the openvibes command
+```
+
+### Accuracy, honestly
+
+- **1D model:** checked against the exact Euler–Bernoulli and Timoshenko free-free solutions (within 0.05 cents). On a real undercut bar it's 8–25 cents from 3D, which is what the 3D stage is for.
+- **3D model:** mesh-converged to about 0.02 cents on the partials. What remains is how well the material constants match your stock: one tap test of a blank with `openvibes calibrate` fixes the overall scale. Ratios barely depend on E.
+- **Damping and loudness:** the strike's partial balance and contact physics come from the model. The decay times come from an estimated loss model until you measure a bar and put its Q values in `[damping]`. Resonator tubes and radiation into the room aren't modelled.
+- **CalculiX note:** multi-threaded SPOOLES in common `ccx` builds sometimes returns wrong modes, so `ccx` runs single-threaded and bars run in parallel processes instead.
+
+## References
+
+- A. Chaigne, V. Doutaut, "Numerical simulations of xylophones. I. Time-domain modeling of the vibrating bars", J. Acoust. Soc. Am. 101(1), 1997.
+- J. Petrolito, K. A. Legge, "Optimal undercuts for the tuning of percussive beams", J. Acoust. Soc. Am. 102(4), 1997.
+- F. Orduña-Bustamante, "Nonuniform beams with harmonically related overtones for use in percussion instruments", J. Acoust. Soc. Am. 90(6), 1991.
+- D. Beaton, G. Scavone, "Three-dimensional tuning of idiophone bar modes via finite element analysis", J. Acoust. Soc. Am. 149(6), 2021.
+- Z. Friedman, J. B. Kosmatka, "An improved two-node Timoshenko beam finite element", Computers & Structures 47(3), 1993.
+- G. R. Cowper, "The shear coefficient in Timoshenko's beam theory", J. Appl. Mech. 33(2), 1966.
+- T. D. Rossing, *Science of Percussion Instruments*, World Scientific, 2000.
+- J. W. Bandler et al., "Space mapping technique for electromagnetic optimization", IEEE Trans. MTT 42(12), 1994.
