@@ -66,6 +66,7 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
                    "partial_levels_db": st.partial_levels(len(bar.targets)),
                    "t60_s": [float(st.t60[i]) for i, f in enumerate(st.family) if f == "bending"][:len(bar.targets)]},
         "tuning_map": {"x_mm": tmap.x, "cents_per_0.1mm": tmap.cents, "advice": tmap.advice()},
+        "warnings": res.warnings,
         "seconds": time.perf_counter() - t0,
     }
     if files:
@@ -78,6 +79,8 @@ def design_bar(project: Project, bar: BarSpec, out_dir: str | None = None, log=p
         report.bar_figure(stem + "_report.png", data, prof, full.bending, st, tmap)
     if log:
         log(f"{bar.note}: done in {data['seconds']:.1f}s  ->  {out_dir}")
+        for wmsg in res.warnings:
+            log(f"   WARNING: {wmsg}")
         for n_ in near:
             log(f"   note: {n_['family']} mode {n_['index'] + 1} at {n_['freq']:.0f} Hz is "
                 f"{n_['cents_from_partial']:+.0f} cents from partial {n_['partial']}")
@@ -95,7 +98,12 @@ def design_all(project: Project, notes=None, jobs: int | None = None, log=print)
     notes = notes or [b.note for b in project.bars]
     jobs = jobs or max(1, (os.cpu_count() or 2))
     results = {}
-    with ProcessPoolExecutor(jobs) as ex:
+    # one thread per worker: several BLAS threads per process fight each other
+    # (and multi-threaded SPOOLES in ccx is unreliable anyway)
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[var] = "1"
+    import multiprocessing as mp
+    with ProcessPoolExecutor(jobs, mp_context=mp.get_context("spawn")) as ex:
         futs = {ex.submit(_worker, (project, n)): n for n in notes}
         for fut in as_completed(futs):
             note, d, lines = fut.result()

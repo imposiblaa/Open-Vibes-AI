@@ -5,6 +5,7 @@
   openvibes batch [-j N]               design every bar, in parallel
   openvibes check out/F3/F3.json       3D modal check of a saved design
   openvibes strike out/F3/F3.json      simulate a mallet strike, write a WAV
+  openvibes feasibility                which ratios each bar can reach; suggests a schedule
   openvibes calibrate ...              material stiffness from a tap test
   openvibes materials                  list material presets
 """
@@ -111,6 +112,17 @@ def cmd_calibrate(args):
     print("put these in [material] as E_MPa / density_kg_m3 in your project file")
 
 
+def cmd_feasibility(args):
+    from . import feasibility
+
+    p = _project(args)
+    rows = feasibility.survey(p, args.notes or None, args.jobs, use_3d=args.with_3d)
+    os.makedirs(p.out, exist_ok=True)
+    feasibility.figure(os.path.join(p.out, "feasibility.png"), rows)
+    feasibility.write_schedule(os.path.join(p.out, "suggested_schedule.toml"), p, rows)
+    print(f"wrote {p.out}/feasibility.png and {p.out}/suggested_schedule.toml")
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -163,6 +175,13 @@ def main(argv=None):
     s.add_argument("--material", default="6061-T6")
     s.add_argument("--wav", help="recording of the tap, to read its peaks")
     s.set_defaults(fn=cmd_calibrate)
+
+    s = sub.add_parser("feasibility", help="which partial ratios each bar can reach")
+    s.add_argument("notes", nargs="*")
+    s.add_argument("-j", "--jobs", type=int, default=None)
+    s.add_argument("--with-3d", action="store_true", help="check the range's ends in 3D (slower, more exact)")
+    s.add_argument("--out")
+    s.set_defaults(fn=cmd_feasibility)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

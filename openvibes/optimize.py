@@ -82,7 +82,7 @@ class SplineFamily(Family):
         return start, hs
 
     def build(self, u):
-        start, hs = self._decode(u)
+        start, hs = self._decode(np.clip(u, 0.0, 1.0))
         return geometry.spline(self.bar.length, self.bar.width, self.bar.thickness, start, hs)
 
     def default_start(self):
@@ -117,7 +117,7 @@ class FlatFilletFamily(Family):
         return flat, radius, floor
 
     def build(self, u):
-        flat, radius, floor = self._decode(u)
+        flat, radius, floor = self._decode(np.clip(u, 0.0, 1.0))
         return geometry.flat_fillet(self.bar.length, self.bar.width, self.bar.thickness, flat, radius, floor)
 
     def default_start(self):
@@ -132,6 +132,7 @@ class ArcFamily(Family):
     n = 2
 
     def build(self, u):
+        u = np.clip(u, 0.0, 1.0)
         b, m = self.bar, self.mach
         depth = u[0] * (b.thickness - m.min_thickness)
         chord = 0.2 * b.length + u[1] * (b.length - 2 * m.end_margin - 0.2 * b.length)
@@ -202,8 +203,10 @@ def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining:
     tgt = bar.targets if targets is None else np.asarray(targets, float)
     w = bar.w()
     w = w / w.max()
+    # a warm start (from the previous space-mapping round) is nearly right: one
+    # extra start is plenty as a guard
     x0s = [warm] if warm is not None else []
-    x0s += list(fam.starts(starts, seed))
+    x0s += list(fam.starts(1 if warm is not None else starts, seed))
     best, good = None, 0
     n_t = len(tgt)
     for x0 in x0s:
@@ -244,25 +247,34 @@ def tune(bar: BarSpec, material="6061-T6", family: str = "spline", machining: Ma
     if not use_3d:
         return res
     n = len(bar.targets)
+    w = bar.w() / bar.w().max()
     shifted = bar.targets.copy()
+    best, best_score, history = None, np.inf, []
     for rnd in range(max_rounds):
         r3 = fem3d.solve(res.profile, material, n_modes=max(10, 3 * n + 4), settings=mesh)
         f3 = r3.partials(n)
         err = cents(f3, bar.targets)
-        res.history.append({"round": rnd, "f1d": res.freqs_1d.tolist(), "f3d": f3.tolist(),
-                            "err3d": err.tolist(), "seconds_3d": r3.seconds})
-        res.freqs_3d, res.errors_cents, res.model = f3, err, "3d"
-        res.fem3d = r3
+        history.append({"round": rnd, "f1d": res.freqs_1d.tolist(), "f3d": f3.tolist(),
+                        "err3d": err.tolist(), "seconds_3d": r3.seconds})
+        res.freqs_3d, res.errors_cents, res.model, res.fem3d = f3, err, "3d", r3
+        score = float(np.sqrt(np.sum((w * err) ** 2)))
         if log:
             log(f"  3D round {rnd}: {res.summary()}  ({r3.seconds:.1f}s)")
-        if np.max(np.abs(err) * (bar.w() > 0)) <= tol_cents:
+        improved = score < best_score - 0.05
+        if score < best_score:
+            best, best_score = res, score
+        if np.max(np.abs(err) * (w > 0)) <= tol_cents:
             break
+        if rnd > 0 and not improved:
+            break  # space mapping has stalled: the targets are out of reach, keep the best round
         # the 1D model is off by this ratio at this design: aim the 1D model that much lower/higher
         shifted = shifted * (bar.targets / f3)
-        warm = res.u
-        new = tune_1d(bar, material, family, machining, model, targets=shifted, tol_cents=tol_cents / 4,
-                      starts=starts, family_kw=family_kw, warm=warm)
-        new.history, new.freqs_3d = res.history, None
-        res = new
+        res = tune_1d(bar, material, family, machining, model, targets=shifted, tol_cents=tol_cents / 4,
+                      starts=starts, family_kw=family_kw, warm=res.u)
+    res = best
+    res.history = history
+    if np.max(np.abs(res.errors_cents) * (w > 0)) > max(5 * tol_cents, 3.0):
+        res.warnings.append("targets not reachable with this cut family and machining limits: "
+                            "best compromise returned (see `openvibes feasibility`)")
     res.seconds = time.perf_counter() - t0
     return res
