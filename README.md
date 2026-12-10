@@ -93,6 +93,7 @@ Everything lives in one TOML file (see [openvibes/examples/openvibes.toml](openv
 
 - **On 1/2" stock, 15 of the 37 bars can't fully reach the original schedule** (Bb4, D5–E5, Gb5–E6), checked in 3D. **On 5/8" (15.9 mm) stock, every bar can**, with margin. The limit is the stock thickness, not the machining limits: a looser cutter, a thinner minimum or more spline points barely move it.
 - **1:4:10 is reachable up to about Gb4.** Above that, the third partial can't get to 10× while the second stays at 4×: the reachable ceiling falls to about 9× by C5 and about 7× by C6. Above about Db6, even a 4× second partial is out of reach. The original OpenVibes schedule (third partial falling from 11× to 6.7×, second from 4× to 3.5×) sits just inside these limits. `openvibes feasibility` draws the whole picture.
+- **Width matters for the untuned modes.** On the upper bars (1.5" wide) the first side-to-side mode sits 45–90 cents above partial 2 on 1/2" stock. On 5/8" stock it lands right on partial 2 (G5: +5 cents), which would beat. The undercut can't move it, but the width can: G5 on 5/8" stock has 12 cents of clearance at 1.5" wide, 122 at 1.625" and 219 at 1.75". `openvibes widths --inches --candidates 1.5 1.625 1.75` tunes each bar at each width in 3D and suggests one.
 - **The 3D model reads 8–25 cents higher than the 1D model** on a deep undercut, because the bar is wide enough to act partly like a plate. Space mapping closes that gap in two or three 3D solves.
 - **The three-number flat-with-fillets cut can't reach a true 1:4:10 on F3** (about 47 cents off at its largest fillet). The free-form spline can.
 - **On F3 the first twisting mode sits about a semitone below the second partial** (around 660 Hz vs 702 Hz in 3D), and the first side-to-side mode sits about 90 cents below the third. Strikes off the centreline will excite the twisting mode. The reports flag every mode like this within 150 cents of a tuned partial.
@@ -108,6 +109,9 @@ openvibes/
   fem3d.py        gmsh hex20 mesh -> CalculiX -> classified 3D modes
   optimize.py     least squares on 1D, space mapping against 3D
   feasibility.py  reachable ratio ranges per bar, suggested schedule
+  widths.py       per-bar width that keeps twisting / side modes clear of the partials
+  measure.py      partials and decay from a recording; grind plan for a machined bar
+  resonators.py   quarter-wave resonator tube lengths
   strike.py       Hertz-contact mallet + modal superposition + damping -> levels, T60, WAV
   analysis.py     nodes, nearby-mode flags, hand-tuning map
   export.py       CSV, DXF, STEP

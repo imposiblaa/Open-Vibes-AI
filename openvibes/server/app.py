@@ -84,6 +84,14 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
     state = {"project": config.load(project_path), "path": project_path}
     jobs = JobQueue(workers)
 
+    @app.middleware("http")
+    async def no_stale_page(request, call_next):
+        # the page itself must always be fresh after an update; its assets have hashed names
+        resp = await call_next(request)
+        if not request.url.path.startswith(("/assets/", "/api/bars/")):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     def project() -> config.Project:
         return state["project"]
 
@@ -355,6 +363,23 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
                                  headers={"Content-Disposition": 'attachment; filename="openvibes-set.zip"'})
 
     # ------------------------------------------------------------------ files
+    @app.get("/api/bars/{note}/modes3d")
+    def modes3d(note: str):
+        """Full 3D mode shapes of the saved design (CalculiX), cached next to it."""
+        from .. import fem3d
+        bar(note)
+        d = saved(note)
+        if not d:
+            raise HTTPException(409, "design this bar first")
+        folder = Path(project().out) / note
+        cache = folder / f"{note}_modes3d.json"
+        src = folder / f"{note}.json"
+        if cache.exists() and cache.stat().st_mtime >= src.stat().st_mtime:
+            return JSONResponse(json.loads(cache.read_text()))
+        out = fem3d.mode_shapes(design.profile_from_dict(d["profile"]), project().material, n_modes=12)
+        cache.write_text(json.dumps(out))
+        return JSONResponse(out)
+
     @app.get("/api/bars/{note}/files")
     def list_files(note: str):
         d = Path(project().out) / note

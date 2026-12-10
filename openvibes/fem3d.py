@@ -131,7 +131,7 @@ def _read_nodes(inp_text: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def write_analysis(inp_path: str, profile: Profile, material: Material, n_modes: int,
-                   s: Mesh3DSettings, low_hz: float = 10.0) -> tuple[np.ndarray, np.ndarray, int]:
+                   s: Mesh3DSettings, low_hz: float = 10.0, all_nodes: bool = False) -> tuple[np.ndarray, np.ndarray, int]:
     text = Path(inp_path).read_text()
     etype = "C3D20R" if s.reduced else "C3D20"
     # gmsh names its elsets from the physical group; normalise element type and set name
@@ -152,10 +152,13 @@ def write_analysis(inp_path: str, profile: Profile, material: Material, n_modes:
 *STEP
 *FREQUENCY
 {n_modes + 6}, {low_hz:.6g}
-*NODE PRINT, NSET=NTOP
+*NODE PRINT, NSET={"NALLNODES" if all_nodes else "NTOP"}
 U
 *END STEP
 """
+    if all_nodes:
+        all_lines = ",\n".join(", ".join(str(i) for i in ids[k:k + 12]) for k in range(0, len(ids), 12))
+        text = text.replace("*MATERIAL, NAME=MAT", f"*NSET, NSET=NALLNODES\n{all_lines}\n*MATERIAL, NAME=MAT", 1)
     Path(inp_path).write_text(text)
     return ids, xyz, n_el
 
@@ -224,6 +227,64 @@ def classify(top_ids, top_xyz, width, disp_modes, freqs, length, rigid_cut=1.0):
             p = prof / (prof[0] if prof[0] != 0 else 1.0)
             shapes[(family, idx)] = p
     return modes, stations, shapes
+
+
+def read_hexes(inp_text: str) -> np.ndarray:
+    """Corner nodes (n_el, 8) of the 20-node bricks in a gmsh-written .inp."""
+    m = re.search(r"\*ELEMENT, TYPE=C3D20R?, ELSET=BAR\n(.*?)(?:\n\*|\Z)", inp_text, re.S | re.I)
+    nums = [int(v) for v in re.split(r"[,\s]+", m.group(1).strip()) if v]
+    arr = np.array(nums).reshape(-1, 21)
+    return arr[:, 1:9]
+
+
+_HEX_FACES = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+
+
+def surface(hexes: np.ndarray) -> np.ndarray:
+    """Outer quads (n, 4) of a hex mesh: faces that belong to only one element."""
+    seen: dict = {}
+    for el in hexes:
+        for f in _HEX_FACES:
+            q = tuple(el[list(f)])
+            k = tuple(sorted(q))
+            seen[k] = None if k in seen else q
+    return np.array([q for q in seen.values() if q is not None])
+
+
+def mode_shapes(profile: Profile, material="6061-T6", n_modes: int = 12,
+                settings: Mesh3DSettings | None = None) -> dict:
+    """Full 3D mode shapes for viewing: surface vertices, quads, and per-mode
+    displacement of every surface vertex (normalised to max 1)."""
+    material = get_material(material)
+    s = settings or Mesh3DSettings()
+    tmp = tempfile.mkdtemp(prefix="openvibes3d-")
+    try:
+        job = os.path.join(tmp, "bar")
+        build_mesh(profile, job + ".inp", s)
+        ids, xyz, _ = write_analysis(job + ".inp", profile, material, n_modes, s, all_nodes=True)
+        text = Path(job + ".inp").read_text()
+        quads = surface(read_hexes(text))
+        env = dict(os.environ, OMP_NUM_THREADS="1", CCX_NPROC_EQUATION_SOLVER="1")
+        proc = subprocess.run([ccx_path(), "-i", "bar"], cwd=tmp, env=env, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stdout[-2000:])
+        freqs, disp = parse_dat(Path(job + ".dat").read_text())
+        freqs, disp = freqs[:n_modes], disp[:n_modes]
+        top_mask = np.abs(xyz[:, 2] - profile.thickness) < 1e-6
+        modes, _, _ = classify(ids[top_mask], xyz[top_mask], profile.width, disp, freqs, profile.length)
+        used = np.unique(quads)
+        index = {int(n): i for i, n in enumerate(used)}
+        pos = xyz[np.searchsorted(ids, used)]
+        faces = np.vectorize(index.get)(quads)
+        out_modes = []
+        for m, d in zip(modes, [dd for f, dd in zip(freqs, disp) if f >= 1.0]):
+            U = np.array([d.get(int(n), (0.0, 0.0, 0.0)) for n in used])
+            U /= np.max(np.abs(U)) or 1.0
+            out_modes.append({"freq": m.freq, "family": m.family, "index": m.index,
+                              "u": np.round(U, 4).ravel().tolist()})
+        return {"vertices": np.round(pos, 4).ravel().tolist(), "quads": faces.ravel().tolist(), "modes": out_modes}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def solve(profile: Profile, material="6061-T6", n_modes: int = 14, settings: Mesh3DSettings | None = None,

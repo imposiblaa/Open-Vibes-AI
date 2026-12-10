@@ -10,6 +10,8 @@
   openvibes measure rec.wav --note F3  partials, T60 and Q from a recording
   openvibes grind out/F3/F3.json --measured 176.1 703.0 1961   where to grind
   openvibes ui                         graphical interface in your browser
+  openvibes resonators                 resonator tube lengths
+  openvibes widths --inches --candidates 1.5 1.625 1.75   pick widths that keep stray modes clear
   openvibes materials                  list material presets
 """
 
@@ -200,6 +202,55 @@ def cmd_grind(args):
     print("\nThe plan is linear: grind about half of it, re-measure, and run this again.")
 
 
+def cmd_resonators(args):
+    from . import resonators as rz
+
+    p = _project(args)
+    print(f"closed-bottom tubes at {args.temp:g} °C (c = {rz.speed_of_sound(args.temp):.1f} m/s; "
+          f"{rz.cents_per_degree(args.temp):.1f} cents per °C)")
+    print(f"{'bar':>4} {'Hz':>9} {'ID mm':>7} {'length mm':>10}")
+    rows = []
+    for b in p.bars:
+        dia = args.diameter or round(args.diameter_ratio * b.width, 1)
+        t = rz.tube_for(b.note, float(b.targets[0]), dia, args.temp, args.end_correction)
+        rows.append(t)
+        print(f"{t.note:>4} {t.freq:9.2f} {t.inner_diameter_mm:7.1f} {t.length_mm:10.1f}")
+    if args.csv:
+        import csv
+        with open(args.csv, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["note", "freq_hz", "inner_diameter_mm", "length_mm", "end_correction_mm"])
+            for t in rows:
+                w.writerow([t.note, f"{t.freq:.3f}", t.inner_diameter_mm, f"{t.length_mm:.1f}", f"{t.end_correction_mm:.1f}"])
+        print(f"wrote {args.csv}")
+    print("Cut each tube ~10 mm long and tune it with a sliding plug: the bar above the mouth lowers its pitch a little.")
+
+
+def cmd_widths(args):
+    from . import widths as wd
+
+    p = _project(args)
+    ws = [w * 25.4 if args.inches else w for w in args.candidates]
+    trials = wd.survey(p, ws, args.notes or None, args.jobs)
+    best = wd.best_per_bar(trials)
+    print(f"{'bar':>4} " + " ".join(f"{w:>15.2f}" for w in ws) + "   suggested")
+    for note in best:
+        row = [t for t in trials if t.note == note]
+        cells = " ".join(f"{t.clearance:6.0f}c ({t.worst_cents:4.1f})" for t in row)
+        b = best[note]
+        print(f"{note:>4} {cells}   {b.width:.2f} mm  ({b.nearest})")
+    print("\neach cell: clearance of the nearest twisting/side mode from a partial (worst tuning error, cents)")
+    if args.out:
+        import csv
+        with open(args.out, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["note", "width_mm", "worst_cents", "clearance_cents", "nearest", "suggested"])
+            for t in trials:
+                w.writerow([t.note, f"{t.width:.3f}", f"{t.worst_cents:.2f}", f"{t.clearance:.1f}", t.nearest,
+                            int(best[t.note] is t)])
+        print(f"wrote {args.out}")
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -281,6 +332,23 @@ def main(argv=None):
     s.add_argument("--weights", type=float, nargs="+", default=[3, 2, 1])
     s.add_argument("--no-trim", action="store_true", help="don't suggest shortening the bar")
     s.set_defaults(fn=cmd_grind)
+
+    s = sub.add_parser("resonators", help="resonator tube lengths for every bar")
+    s.add_argument("--diameter", type=float, help="inner diameter for every tube, mm (default: a fraction of the bar width)")
+    s.add_argument("--diameter-ratio", type=float, default=0.85, help="tube ID as a fraction of bar width (default 0.85)")
+    s.add_argument("--temp", type=float, default=21.0, help="air temperature, °C")
+    s.add_argument("--end-correction", type=float, default=0.61, help="end correction, in tube radii")
+    s.add_argument("--csv")
+    s.set_defaults(fn=cmd_resonators)
+
+    s = sub.add_parser("widths", help="pick bar widths that keep untuned modes clear of the partials")
+    s.add_argument("notes", nargs="*")
+    s.add_argument("--candidates", type=float, nargs="+", required=True, help="stock widths to try (mm, or inches with --inches)")
+    s.add_argument("--inches", action="store_true")
+    s.add_argument("--thickness", type=float, help="try a different stock thickness, mm")
+    s.add_argument("-j", "--jobs", type=int)
+    s.add_argument("--out", help="write every trial to this CSV")
+    s.set_defaults(fn=cmd_widths)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

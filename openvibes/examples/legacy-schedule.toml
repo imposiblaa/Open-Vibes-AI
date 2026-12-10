@@ -15,6 +15,9 @@ a4 = 442                    # concert pitch
 ratios = [1, 4, 10]         # unused here: every bar below gives explicit targets
 weights = [16, 4, 1]        # priority when a bar can't hit them all: fundamental first, then 2nd, then 3rd
 tolerance_cents = 1.0       # stop refining once every partial is within this
+keep_clear_cents = 0        # e.g. 100: also push the untuned twisting and side-to-side modes at least
+                            # this far from every partial (they beat or ring out of tune when the
+                            # bar is struck off-centre). Costs ~2x the time; 0 = off
 
 [stock]
 thickness = 12.7            # 1/2" bar stock. On 1/2", 1:4:10 is reachable only up to about Gb4,

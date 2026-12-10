@@ -95,6 +95,12 @@ export interface StrikeData {
   nodes: Record<string, number[]>
 }
 
+export interface Modes3D {
+  vertices: number[]      // x, y, z per surface vertex (mm)
+  quads: number[]         // 4 vertex indices per outer face
+  modes: { freq: number; family: string; index: number; u: number[] }[]  // ux, uy, uz per vertex
+}
+
 export interface GrindPlan {
   steps: { x_mm: number; depth_mm: number }[]
   trim_mm: number
@@ -138,6 +144,7 @@ export const api = {
   batch: (use_3d = true) => call<{ job: string }>('POST', `/batch?use_3d=${use_3d}`),
   grind: (note: string, measured: number[], allow_trim = true) =>
     call<GrindPlan>('POST', `/bars/${note}/grind`, { measured, allow_trim }),
+  modes3d: (note: string) => call<Modes3D>('GET', `/bars/${note}/modes3d`),
   files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
   fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
   setFileUrl: (name: string) => `./api/set/${name}`,
