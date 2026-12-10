@@ -7,6 +7,8 @@
   openvibes strike out/F3/F3.json      simulate a mallet strike, write a WAV
   openvibes feasibility                which ratios each bar can reach; suggests a schedule
   openvibes calibrate ...              material stiffness from a tap test
+  openvibes measure rec.wav --note F3  partials, T60 and Q from a recording
+  openvibes grind out/F3/F3.json --measured 176.1 703.0 1961   where to grind
   openvibes ui                         graphical interface in your browser
   openvibes materials                  list material presets
 """
@@ -147,6 +149,57 @@ def cmd_ui(args):
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
+def _targets_for(args):
+    if args.design:
+        from . import design
+        d = design.load(args.design)
+        return d, np.asarray(d["targets"], float)
+    if args.note:
+        p = _project(args)
+        return None, p.bar(args.note).targets
+    return None, None
+
+
+def cmd_measure(args):
+    from . import measure
+
+    d, targets = _targets_for(args)
+    parts = measure.analyse_recording(args.wav, expected=list(targets) if targets is not None else None)
+    print(f"{'Hz':>10} {'level':>7} {'T60 s':>7} {'Q':>7}" + ("   vs target" if targets is not None else ""))
+    for k, p in enumerate(parts):
+        t60 = f"{p.t60:7.1f}" if p.t60 else "      –"
+        q = f"{p.q:7.0f}" if p.q else "      –"
+        line = f"{p.freq:10.2f} {p.level_db:6.1f}dB {t60} {q}"
+        if targets is not None and k < len(targets):
+            line += f"   {1200 * np.log2(p.freq / targets[k]):+7.1f} c from {targets[k]:.2f}"
+        print(line)
+    qs = [round(p.q) for p in parts if p.q]
+    if qs and targets is not None:
+        print(f"\nfor your project file:\n[damping]\nq = {qs}")
+
+
+def cmd_grind(args):
+    from . import design, measure
+
+    d = design.load(args.design)
+    measured = args.measured
+    if args.wav:
+        measured = [p.freq for p in measure.analyse_recording(args.wav, expected=d["targets"])]
+        print("measured from the recording: " + ", ".join(f"{f:.2f}" for f in measured) + " Hz")
+    if not measured:
+        sys.exit("give --measured F1 F2 F3 (Hz) or --wav RECORDING")
+    tm = d["tuning_map"]
+    from .beam import BeamModel
+    from .materials import Material
+    m = d["material"]
+    model = BeamModel(Material(m["name"], m["E_MPa"], m["nu"], m["density_kg_m3"] * 1e-12))
+    trim = measure.trim_sensitivity(d["profile_obj"], model, len(measured)) if not args.no_trim else None
+    plan = measure.grind_plan(measured, d["targets"], tm["x_mm"], tm["cents_per_0.1mm"], weights=args.weights,
+                              trim_cents_per_mm=trim)
+    print(plan.text())
+    print("\nThe plan is linear: grind about half of it, re-measure, and run this again.")
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -214,6 +267,20 @@ def main(argv=None):
     s.add_argument("--workers", type=int, default=2, help="3D jobs at once")
     s.add_argument("--no-browser", action="store_true")
     s.set_defaults(fn=cmd_ui)
+
+    s = sub.add_parser("measure", help="partials, decay times and Q from a recording of a struck bar")
+    s.add_argument("wav")
+    s.add_argument("--design", help="compare with a saved design's targets")
+    s.add_argument("--note", help="compare with this bar's targets in the project file")
+    s.set_defaults(fn=cmd_measure)
+
+    s = sub.add_parser("grind", help="where to grind a machined bar to bring it onto pitch")
+    s.add_argument("design", help="the bar's saved design (out/<note>/<note>.json)")
+    s.add_argument("--measured", type=float, nargs="+", help="measured partials, Hz")
+    s.add_argument("--wav", help="or a recording of the bar")
+    s.add_argument("--weights", type=float, nargs="+", default=[3, 2, 1])
+    s.add_argument("--no-trim", action="store_true", help="don't suggest shortening the bar")
+    s.set_defaults(fn=cmd_grind)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

@@ -68,6 +68,12 @@ class OptimizeIn(BaseModel):
     start: ProfileIn | None = None
 
 
+class GrindIn(BaseModel):
+    measured: list[float]
+    weights: list[float] = [3, 2, 1]
+    allow_trim: bool = True
+
+
 class SaveIn(BaseModel):
     profile: ProfileIn
 
@@ -312,6 +318,37 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
         except WebSocketDisconnect:
             return
         await ws.close()
+
+    @app.post("/api/bars/{note}/grind")
+    def grind(note: str, req: GrindIn):
+        from .. import measure
+        d = saved(note)
+        if not d:
+            raise HTTPException(409, "design this bar first")
+        tm = d["tuning_map"]
+        trim = measure.trim_sensitivity(design.profile_from_dict(d["profile"]), model(), len(req.measured)) \
+            if req.allow_trim else None
+        plan = measure.grind_plan(req.measured, d["targets"], tm["x_mm"], tm["cents_per_0.1mm"], weights=req.weights,
+                                  trim_cents_per_mm=trim)
+        return _clean({"steps": [vars(s) for s in plan.steps], "trim_mm": plan.trim_mm, "start_cents": plan.start_cents,
+                       "predicted_cents": plan.predicted_cents, "notes": plan.notes, "text": plan.text()})
+
+    @app.get("/api/set.zip")
+    def set_zip():
+        import io
+        import zipfile
+        from fastapi.responses import StreamingResponse
+        out = Path(project().out)
+        if not out.exists():
+            raise HTTPException(404, "nothing designed yet")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(out.rglob("*")):
+                if f.is_file():
+                    z.write(f, f.relative_to(out))
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/zip",
+                                 headers={"Content-Disposition": 'attachment; filename="openvibes-set.zip"'})
 
     # ------------------------------------------------------------------ files
     @app.get("/api/bars/{note}/files")
