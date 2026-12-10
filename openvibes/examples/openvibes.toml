@@ -15,7 +15,10 @@ weights = [16, 4, 1]        # priority when a bar can't hit them all: fundamenta
 tolerance_cents = 1.0       # stop refining once every partial is within this
 
 [stock]
-thickness = 12.7            # 1/2" bar stock
+thickness = 12.7            # 1/2" bar stock. On 1/2", 1:4:10 is reachable only up to about Gb4,
+                            # and the legacy schedule misses on 15 bars above Bb4; 5/8" (15.875)
+                            # reaches the legacy schedule on every bar. Try:
+                            #   openvibes feasibility --thickness 15.875
 
 [machining]
 min_thickness = 2.0         # never thinner than this

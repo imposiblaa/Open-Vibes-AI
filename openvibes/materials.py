@@ -31,6 +31,9 @@ MATERIALS = {
     "7075-T6": Material("7075-T6", E=71.7e3, nu=0.33, rho=2.81e-9),
     "2024-T3": Material("2024-T3", E=73.1e3, nu=0.33, rho=2.78e-9),
     "6063-T5": Material("6063-T5", E=68.9e3, nu=0.33, rho=2.70e-9),
+    # 6061 bar stock as measured by Beaton & Scavone (JASA Express Lett. 2, 083201, 2022):
+    # stiffer and lighter than the handbook, which alone moves every partial ~+6 cents
+    "6061-measured": Material("6061-measured", E=69.39e3, nu=0.33, rho=2.693e-9),
 }
 
 
