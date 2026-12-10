@@ -7,6 +7,7 @@
   openvibes strike out/F3/F3.json      simulate a mallet strike, write a WAV
   openvibes feasibility                which ratios each bar can reach; suggests a schedule
   openvibes calibrate ...              material stiffness from a tap test
+  openvibes ui                         graphical interface in your browser
   openvibes materials                  list material presets
 """
 
@@ -126,6 +127,26 @@ def cmd_feasibility(args):
     print(f"wrote {p.out}/feasibility.png and {p.out}/suggested_schedule.toml")
 
 
+def cmd_ui(args):
+    try:
+        import uvicorn
+    except ImportError:
+        sys.exit("the UI needs its extras: pip install 'openvibes[ui]'")
+    from .server.app import create_app
+
+    path = os.path.abspath(args.config)
+    if not os.path.exists(path):
+        sys.exit(f"no project file {path!r}: run `openvibes init` first, or pass -c FILE")
+    app = create_app(path, workers=args.workers)
+    url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
+    print(f"Open Vibes UI at {url}   (API docs at {url}/docs; Ctrl-C to stop)")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -186,6 +207,13 @@ def main(argv=None):
     s.add_argument("--thickness", type=float, help="try a different stock thickness for every bar, mm")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_feasibility)
+
+    s = sub.add_parser("ui", help="open the graphical interface in your browser")
+    s.add_argument("--host", default="127.0.0.1", help="address to listen on (e.g. your tailnet IP)")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--workers", type=int, default=2, help="3D jobs at once")
+    s.add_argument("--no-browser", action="store_true")
+    s.set_defaults(fn=cmd_ui)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

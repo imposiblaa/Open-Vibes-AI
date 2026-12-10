@@ -14,3 +14,5 @@ out/
 *.cvg
 *.12d
 spooles.out
+frontend/node_modules/
+frontend/.vite/
