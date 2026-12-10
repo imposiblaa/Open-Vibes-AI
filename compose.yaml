@@ -1,0 +1,44 @@
+# Dockge stack "openvibes": the web UI at http://vibes on your tailnet.
+# Put TS_AUTHKEY in .env next to this file (Dockge's env editor); after the first
+# start ./ts-state remembers the login and the key can go.
+services:
+  ts:
+    image: tailscale/tailscale:latest
+    hostname: vibes
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}          # only needed until ./ts-state exists
+      TS_HOSTNAME: vibes                   # -> http://vibes on your tailnet
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    # The app shares this network namespace and runs as a non-root user; let it bind :80.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    volumes:
+      - ./ts-state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    restart: unless-stopped
+
+  app:
+    # Prebuilt by CI on every push to main. Runs as UID/GID 1000: ./data must be
+    # writable by 1000:1000. Your project file and every design live in ./data.
+    image: ghcr.io/imposiblaa/open-vibes-ai:latest
+    labels:
+      # Only this service: a Watchtower run with --label-enable updates it, not `ts`.
+      com.centurylinklabs.watchtower.enable: "true"
+    network_mode: service:ts               # shares the sidecar's tailnet identity
+    depends_on:
+      - ts
+    environment:
+      TZ: ${TZ:-America/Los_Angeles}
+      # No login: only reachable on your tailnet. Never route this through a public proxy.
+      OPENVIBES_PORT: ${OPENVIBES_PORT:-80}
+      OPENVIBES_PROJECT: ${OPENVIBES_PROJECT:-openvibes.toml}
+      # 3D jobs at once from the UI (a batch uses every core regardless)
+      OPENVIBES_WORKERS: ${OPENVIBES_WORKERS:-2}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

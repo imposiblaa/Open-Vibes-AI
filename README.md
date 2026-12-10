@@ -65,7 +65,18 @@ It has five screens:
 - **Modes:** an animated 3D view of each bending, twisting and side-to-side mode.
 - **Files:** downloads, node positions and the hand-tuning advice.
 
-On a home server, `openvibes ui --host <tailnet IP>` serves it over Tailscale. The API's interactive docs are at `/docs`.
+The API's interactive docs are at `/docs`.
+
+### On a home server (Dockge + Tailscale)
+
+CI publishes `ghcr.io/imposiblaa/open-vibes-ai:latest` on every push to main. [compose.yaml](compose.yaml) runs it next to a Tailscale sidecar, so the UI is at **http://vibes** on your tailnet, with no ports opened and no login screen. The tailnet is the access control.
+
+1. In Dockge, create a stack named `openvibes` and paste in `compose.yaml`.
+2. In the stack's `.env`, set `TS_AUTHKEY=` to a key from the Tailscale admin console (Settings › Keys).
+3. Deploy. On first start it writes the example project files into the stack's `data/` folder; edit `data/openvibes.toml` there to change material, targets or bars.
+4. Open http://vibes. If Watchtower runs with `--label-enable`, it picks up new images by itself.
+
+The container runs as UID 1000, so `data/` must be writable by that user. Any CLI command also works through the container, e.g. `docker compose run --rm app batch -j 4`.
 
 ### The project file
 
