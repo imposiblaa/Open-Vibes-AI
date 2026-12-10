@@ -53,12 +53,13 @@ def survey(project, widths_mm, notes=None, jobs=None) -> list[WidthTrial]:
         return list(ex.map(_trial, args))
 
 
-def best_per_bar(trials: list[WidthTrial], max_worst_cents: float = 3.0) -> dict[str, WidthTrial]:
-    """Most clearance among widths that still tune (within ``max_worst_cents``);
-    if none tune, the best-tuned."""
+def best_per_bar(trials: list[WidthTrial], slack_cents: float = 2.0) -> dict[str, WidthTrial]:
+    """Most clearance among the widths that tune nearly as well as the best one
+    (within ``slack_cents`` of its worst-partial error): tuning first, then clearance."""
     out = {}
     for note in dict.fromkeys(t.note for t in trials):
         ts = [t for t in trials if t.note == note]
-        ok = [t for t in ts if t.worst_cents <= max_worst_cents]
-        out[note] = max(ok, key=lambda t: t.clearance) if ok else min(ts, key=lambda t: t.worst_cents)
+        floor = min(t.worst_cents for t in ts)
+        ok = [t for t in ts if t.worst_cents <= max(floor + slack_cents, 1.0)]
+        out[note] = max(ok, key=lambda t: t.clearance)
     return out
