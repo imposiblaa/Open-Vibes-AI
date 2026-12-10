@@ -34,6 +34,9 @@ def _project(args):
         p.use_3d = False
     if getattr(args, "out", None):
         p.out = os.path.abspath(args.out)
+    if getattr(args, "thickness", None):
+        for b in p.bars:
+            b.thickness = args.thickness
     return p
 
 
@@ -180,6 +183,7 @@ def main(argv=None):
     s.add_argument("notes", nargs="*")
     s.add_argument("-j", "--jobs", type=int, default=None)
     s.add_argument("--with-3d", action="store_true", help="check the range's ends in 3D (slower, more exact)")
+    s.add_argument("--thickness", type=float, help="try a different stock thickness for every bar, mm")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_feasibility)
 
