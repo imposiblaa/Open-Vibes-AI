@@ -13,7 +13,7 @@ preset = "6061-T6"          # see `openvibes materials`; or set your own below
 [tuning]
 a4 = 442                    # concert pitch
 ratios = [1, 4, 10]         # unused here: every bar below gives explicit targets
-weights = [4, 1, 1]         # how much each partial matters when they can't all be exact
+weights = [16, 4, 1]        # priority when a bar can't hit them all: fundamental first, then 2nd, then 3rd
 tolerance_cents = 1.0       # stop refining once every partial is within this
 
 [stock]

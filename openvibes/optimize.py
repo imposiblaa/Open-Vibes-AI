@@ -82,7 +82,7 @@ class SplineFamily(Family):
         return start, hs
 
     def build(self, u):
-        start, hs = self._decode(np.clip(u, 0.0, 1.0))
+        start, hs = self._decode(np.clip(np.nan_to_num(u, nan=0.5), 0.0, 1.0))
         return geometry.spline(self.bar.length, self.bar.width, self.bar.thickness, start, hs)
 
     def default_start(self):
@@ -117,7 +117,7 @@ class FlatFilletFamily(Family):
         return flat, radius, floor
 
     def build(self, u):
-        flat, radius, floor = self._decode(np.clip(u, 0.0, 1.0))
+        flat, radius, floor = self._decode(np.clip(np.nan_to_num(u, nan=0.5), 0.0, 1.0))
         return geometry.flat_fillet(self.bar.length, self.bar.width, self.bar.thickness, flat, radius, floor)
 
     def default_start(self):
@@ -132,7 +132,7 @@ class ArcFamily(Family):
     n = 2
 
     def build(self, u):
-        u = np.clip(u, 0.0, 1.0)
+        u = np.clip(np.nan_to_num(u, nan=0.5), 0.0, 1.0)
         b, m = self.bar, self.mach
         depth = u[0] * (b.thickness - m.min_thickness)
         chord = 0.2 * b.length + u[1] * (b.length - 2 * m.end_margin - 0.2 * b.length)

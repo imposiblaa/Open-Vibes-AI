@@ -55,7 +55,7 @@ def timoshenko_matrices(Le, EI, GAk, rhoA, rhoI, rotary=True, shear=True):
     phi = 12.0 * EI / (GAk * Le ** 2) if shear else np.zeros_like(Le)
     L = Le
     n = len(Le)
-    k = np.empty((n, 4, 4))
+    k = np.zeros((n, 4, 4))
     c = EI / ((1.0 + phi) * L ** 3)
     k[:, 0, 0] = 12; k[:, 0, 1] = 6 * L; k[:, 0, 2] = -12; k[:, 0, 3] = 6 * L
     k[:, 1, 1] = (4 + phi) * L ** 2; k[:, 1, 2] = -6 * L; k[:, 1, 3] = (2 - phi) * L ** 2
@@ -64,7 +64,7 @@ def timoshenko_matrices(Le, EI, GAk, rhoA, rhoI, rotary=True, shear=True):
     k *= c[:, None, None]
 
     p = phi
-    mt = np.empty((n, 4, 4))
+    mt = np.zeros((n, 4, 4))
     a1 = 13 / 35 + 7 * p / 10 + p ** 2 / 3
     a2 = (11 / 210 + 11 * p / 120 + p ** 2 / 24) * L
     a3 = 9 / 70 + 3 * p / 10 + p ** 2 / 6
@@ -79,7 +79,7 @@ def timoshenko_matrices(Le, EI, GAk, rhoA, rhoI, rotary=True, shear=True):
 
     m = mt
     if rotary:
-        mr = np.empty((n, 4, 4))
+        mr = np.zeros((n, 4, 4))
         b1 = 6 / 5
         b2 = (1 / 10 - p / 2) * L
         b3 = (2 / 15 + p / 6 + p ** 2 / 3) * L ** 2
@@ -200,7 +200,8 @@ class BeamModel:
         x = np.linspace(0.0, profile.length, self.n_elements + 1)
         xm = 0.5 * (x[:-1] + x[1:])
         Le = np.diff(x)
-        h = profile.h(xm)
+        # guard degenerate trial designs (an optimizer probing outside its box)
+        h = np.clip(np.nan_to_num(profile.h(xm), nan=profile.thickness), 1e-3 * profile.thickness, None)
         b = np.full_like(h, profile.width)
         return x, Le, b, h
 

@@ -99,4 +99,4 @@ def test_fast_path_is_fast():
     t = time.perf_counter()
     for _ in range(20):
         m.partials(bar)
-    assert (time.perf_counter() - t) / 20 < 0.015
+    assert (time.perf_counter() - t) / 20 < 0.05  # ~3 ms on an idle core

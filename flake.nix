@@ -16,9 +16,9 @@
           src = ./.;
           build-system = [ pkgs.python3Packages.setuptools ];
           dependencies = with pkgs.python3Packages; [ numpy scipy matplotlib gmsh ];
-          nativeCheckInputs = [ pkgs.python3Packages.pytestCheckHook pkgs.calculix ];
+          nativeCheckInputs = [ pkgs.python3Packages.pytestCheckHook pkgs.calculix-ccx ];
           # CalculiX on PATH at run time for the 3D stage
-          makeWrapperArgs = [ "--prefix" "PATH" ":" "${pkgs.calculix}/bin" ];
+          makeWrapperArgs = [ "--prefix" "PATH" ":" "${pkgs.calculix-ccx}/bin" ];
         };
         default = openvibes;
       });
@@ -27,7 +27,7 @@
         default = pkgs.mkShell {
           packages = [
             (pkgs.python3.withPackages (ps: with ps; [ numpy scipy matplotlib gmsh pytest ]))
-            pkgs.calculix
+            pkgs.calculix-ccx
           ];
           shellHook = ''
             export PYTHONPATH="$PWD''${PYTHONPATH:+:$PYTHONPATH}"
