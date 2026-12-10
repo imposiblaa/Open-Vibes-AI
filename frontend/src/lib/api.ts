@@ -113,6 +113,25 @@ export interface Modes3D {
   modes: { freq: number; family: string; index: number; u: number[] }[]  // ux, uy, uz per vertex
 }
 
+export interface MeasuredPartial {
+  partial: number
+  target: number
+  freq: number | null
+  cents: number | null
+  level_db: number | null
+  t60: number | null
+  q: number | null
+}
+
+export interface Analysis {
+  time: number
+  label: string | null
+  partials: MeasuredPartial[]
+  plan: { steps: { x_mm: number; depth_mm: number }[]; trim_mm: number; predicted_cents: number[]; notes: string[] } | null
+  spectrum?: { f: number[]; db: number[] }
+  designed?: boolean
+}
+
 export interface GrindPlan {
   steps: { x_mm: number; depth_mm: number }[]
   trim_mm: number
@@ -157,6 +176,14 @@ export const api = {
   grind: (note: string, measured: number[], allow_trim = true) =>
     call<GrindPlan>('POST', `/bars/${note}/grind`, { measured, allow_trim }),
   modes3d: (note: string) => call<Modes3D>('GET', `/bars/${note}/modes3d`),
+  analyze: (note: string, rate: number, samples: Float32Array, label?: string, weights = [6, 2, 1], allow_trim = true) => {
+    const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return call<Analysis>('POST', `/bars/${note}/analyze`, { rate, samples_b64: btoa(bin), label, weights, allow_trim })
+  },
+  tuningLog: (note: string) => call<Analysis[]>('GET', `/bars/${note}/tuning_log`),
+  clearTuningLog: (note: string) => call('DELETE', `/bars/${note}/tuning_log`),
   files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
   fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
   setFileUrl: (name: string) => `./api/set/${name}`,

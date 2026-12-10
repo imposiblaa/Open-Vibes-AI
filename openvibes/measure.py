@@ -205,3 +205,19 @@ def grind_plan(measured, targets, tuning_map_x, tuning_map_cents_per_01mm, weigh
                      "trimming the ends (shortening) is the usual fix")
     steps = [GrindStep(float(x[j]), float(d[j])) for j in np.nonzero(d >= min_step)[0]]
     return GrindPlan(steps, trim, left, err, notes)
+
+
+def spectrum_db(x, rate, fmin=50.0, fmax=12000.0, points=500, seconds=2.0):
+    """Log-frequency magnitude spectrum (dB re peak) of a strike, for display."""
+    x = np.asarray(x, float)
+    i0 = int(np.argmax(np.abs(x)))
+    seg = x[i0: i0 + int(rate * seconds)]
+    if len(seg) < 256:
+        seg = x
+    win = seg * np.hanning(len(seg))
+    nfft = 1 << int(np.ceil(np.log2(len(win) * 4)))
+    spec = np.abs(np.fft.rfft(win, nfft))
+    fr = np.fft.rfftfreq(nfft, 1 / rate)
+    fq = np.geomspace(fmin, min(fmax, rate / 2 * 0.98), points)
+    mag = np.interp(fq, fr, spec)
+    return fq, 20 * np.log10(mag / (mag.max() or 1) + 1e-9)

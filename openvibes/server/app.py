@@ -68,6 +68,14 @@ class OptimizeIn(BaseModel):
     start: ProfileIn | None = None
 
 
+class AnalyzeIn(BaseModel):
+    rate: int
+    samples_b64: str                # little-endian float32 PCM, mono
+    weights: list[float] = [6, 2, 1]   # the fundamental first
+    allow_trim: bool = True
+    label: str | None = None        # e.g. "after grinding 0.2 mm at 150 mm"
+
+
 class GrindIn(BaseModel):
     measured: list[float]
     weights: list[float] = [3, 2, 1]
@@ -345,6 +353,62 @@ def create_app(project_path: str, workers: int = 2) -> FastAPI:
                                   trim_cents_per_mm=trim)
         return _clean({"steps": [vars(s) for s in plan.steps], "trim_mm": plan.trim_mm, "start_cents": plan.start_cents,
                        "predicted_cents": plan.predicted_cents, "notes": plan.notes, "text": plan.text()})
+
+    def _log_path(note):
+        return Path(project().out) / note / f"{note}_tuning_log.json"
+
+    @app.post("/api/bars/{note}/analyze")
+    def analyze(note: str, req: AnalyzeIn):
+        """A recorded strike in, its partials and a grind plan out (and logged)."""
+        import base64
+        import time as _t
+        from .. import measure
+        b = bar(note)
+        x = np.frombuffer(base64.b64decode(req.samples_b64), dtype="<f4").astype(float)
+        if len(x) < req.rate * 0.3:
+            raise HTTPException(400, "recording too short")
+        targets = np.asarray(b.targets, float)
+        parts = measure.analyse_recording(x, req.rate, expected=list(targets))
+        found = {round(p.freq, 6): p for p in parts}
+        rows = []
+        for k, t in enumerate(targets):
+            near = [p for p in parts if abs(1200 * np.log2(p.freq / t)) < 120]
+            p = min(near, key=lambda p: abs(p.freq - t)) if near else None
+            rows.append({"partial": k + 1, "target": t, "freq": p.freq if p else None,
+                         "cents": float(cents(p.freq, t)) if p else None,
+                         "level_db": p.level_db if p else None, "t60": p.t60 if p else None, "q": p.q if p else None})
+        fq, db = measure.spectrum_db(x, req.rate)
+        plan = None
+        d = saved(note)
+        measured = [r["freq"] for r in rows]
+        if d and all(m is not None for m in measured):
+            tm = d["tuning_map"]
+            trim = measure.trim_sensitivity(design.profile_from_dict(d["profile"]), model(), len(measured)) \
+                if req.allow_trim else None
+            gp = measure.grind_plan(measured, targets, tm["x_mm"], tm["cents_per_0.1mm"], weights=req.weights,
+                                    trim_cents_per_mm=trim)
+            plan = {"steps": [vars(s_) for s_ in gp.steps], "trim_mm": gp.trim_mm,
+                    "predicted_cents": gp.predicted_cents, "notes": gp.notes}
+        entry = {"time": _t.time(), "label": req.label, "partials": rows, "plan": plan,
+                 "rms": float(np.sqrt(np.mean(x ** 2))), "seconds": len(x) / req.rate}
+        lp = _log_path(note)
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        log_ = json.loads(lp.read_text()) if lp.exists() else []
+        log_.append(_clean(entry))
+        lp.write_text(json.dumps(log_, indent=1))
+        return _clean(entry | {"spectrum": {"f": fq, "db": db}, "designed": d is not None})
+
+    @app.get("/api/bars/{note}/tuning_log")
+    def tuning_log(note: str):
+        lp = _log_path(note)
+        return json.loads(lp.read_text()) if lp.exists() else []
+
+    @app.delete("/api/bars/{note}/tuning_log")
+    def clear_tuning_log(note: str):
+        lp = _log_path(note)
+        if lp.exists():
+            lp.unlink()
+        return {"ok": True}
 
     @app.get("/api/set.zip")
     def set_zip():

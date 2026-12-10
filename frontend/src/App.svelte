@@ -6,6 +6,7 @@
   import StrikeLab from './components/StrikeLab.svelte'
   import ModeViewer from './components/ModeViewer.svelte'
   import Files from './components/Files.svelte'
+  import Tune from './components/Tune.svelte'
 
   let project = $state<Project | null>(null)
   let error = $state<string | null>(null)
@@ -27,6 +28,7 @@
     { view: 'strike', label: 'Strike lab' },
     { view: 'modes', label: 'Modes' },
     { view: 'files', label: 'Files' },
+    { view: 'tune', label: 'Tune (mic)' },
   ]
 </script>
 
@@ -64,6 +66,8 @@
       {#key note}<StrikeLab {project} {note} />{/key}
     {:else if note && route.view === 'modes'}
       {#key note}<ModeViewer {project} {note} />{/key}
+    {:else if note && route.view === 'tune'}
+      {#key note}<Tune {project} {note} />{/key}
     {:else if note && route.view === 'files'}
       {#key note}<Files {project} {note} />{/key}
     {/if}
