@@ -300,7 +300,7 @@ def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining:
 # ---------------------------------------------------------------------------
 
 def tune(bar: BarSpec, material="6061-T6", family: str = "spline", machining: Machining | None = None,
-         tol_cents: float = 1.0, max_rounds: int = 5, use_3d: bool = True, mesh=None, starts: int = 6,
+         tol_cents: float = 1.0, max_rounds: int = 8, use_3d: bool = True, mesh=None, starts: int = 6,
          family_kw: dict | None = None, log=print, clear_cents: float = 0.0) -> TuneResult:
     import time
 
@@ -319,6 +319,7 @@ def tune(bar: BarSpec, material="6061-T6", family: str = "spline", machining: Ma
     w = bar.w() / bar.w().max()
     shifted = bar.targets.copy()
     best, best_score, history = None, np.inf, []
+    prev = None
     for rnd in range(max_rounds):
         r3 = fem3d.solve(res.profile, material, n_modes=max(10, 3 * n + 4), settings=mesh)
         f3 = r3.partials(n)
@@ -346,8 +347,20 @@ def tune(bar: BarSpec, material="6061-T6", family: str = "spline", machining: Ma
             break
         if rnd > 0 and not improved and not near3:
             break  # space mapping has stalled: the targets are out of reach, keep the best round
-        # the 1D model is off by this ratio at this design: aim the 1D model that much lower/higher
-        shifted = shifted * (bar.targets / f3)
+        # aim the 1D model so the 3D result lands on target: shift its targets by
+        # the 3D error (a fixed-point step). On short thick bars the 3D/1D ratio
+        # moves with the design, so the error only shrinks by a steady factor q
+        # each round; when that's what's happening, jump ahead by 1/(1-q)
+        # (Aitken-style acceleration), per partial and capped.
+        e_now = np.log(bar.targets) - np.log(f3)
+        gain = np.ones_like(e_now)
+        if prev is not None:
+            q = np.where(np.abs(prev) > 1e-6, e_now / np.where(np.abs(prev) > 1e-6, prev, 1.0), 0.0)
+            steady = (q > 0.1) & (q < 0.85)
+            gain = np.where(steady, 1.0 / (1.0 - q), 1.0)
+            gain = np.minimum(gain, 4.0)
+        prev = e_now
+        shifted = shifted * np.exp(gain * e_now)
         if clear:
             # same idea for the watched modes: learn how far 1D is from 3D for each
             for famname, n_ in (("torsion", clear.n_torsion), ("lateral", clear.n_lateral)):
