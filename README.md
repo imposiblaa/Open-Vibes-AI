@@ -123,6 +123,8 @@ frontend/         the web UI's source (Svelte + TypeScript + Vite)
 
 - **1D model:** checked against the exact Euler–Bernoulli and Timoshenko free-free solutions (within 0.05 cents). On a real undercut bar it's 8–25 cents from 3D, which is what the 3D stage is for.
 - **3D model:** mesh-converged to about 0.02 cents on the partials. What remains is how well the material constants match your stock: one tap test of a blank with `openvibes calibrate` fixes the overall scale. Ratios barely depend on E.
+- **Your stock vs the handbook:** measured 6061 bar stock has come in at E = 69.39 GPa and 2693 kg/m³ against the handbook's 68.9 GPa and 2700 (preset `6061-measured`), about +6 cents on every partial. Tap-test your own blank.
+- **Machined bars vs their designs:** published CNC-machined aluminium bars landed 2–38 cents from their models (Kirkland & Moradi 2016; Bestle 2017; Soares et al. 2021; Beaton & Scavone 2022). Tolerances, residual stresses from milling (which bend the bar and are why the top face gets re-planed) and the material all contribute. Plan on hand-tuning: `openvibes measure` then `openvibes grind`.
 - **Damping and loudness:** the strike's partial balance and contact physics come from the model. The decay times come from an estimated loss model until you measure a bar and put its Q values in `[damping]`. Resonator tubes and radiation into the room aren't modelled.
 - **CalculiX note:** multi-threaded SPOOLES in common `ccx` builds sometimes returns wrong modes, so `ccx` runs single-threaded and bars run in parallel processes instead.
 
@@ -132,6 +134,7 @@ frontend/         the web UI's source (Svelte + TypeScript + Vite)
 - J. Petrolito, K. A. Legge, "Optimal undercuts for the tuning of percussive beams", J. Acoust. Soc. Am. 102(4), 1997.
 - F. Orduña-Bustamante, "Nonuniform beams with harmonically related overtones for use in percussion instruments", J. Acoust. Soc. Am. 90(6), 1991.
 - D. Beaton, G. Scavone, "Three-dimensional tuning of idiophone bar modes via finite element analysis", J. Acoust. Soc. Am. 149(6), 2021.
+- D. Beaton, G. Scavone, "Experimental measurements of a prototype vibraphone bar with three-dimensional cutaway geometry", JASA Express Lett. 2, 083201, 2022.
 - Z. Friedman, J. B. Kosmatka, "An improved two-node Timoshenko beam finite element", Computers & Structures 47(3), 1993.
 - G. R. Cowper, "The shear coefficient in Timoshenko's beam theory", J. Appl. Mech. 33(2), 1966.
 - T. D. Rossing, *Science of Percussion Instruments*, World Scientific, 2000.
