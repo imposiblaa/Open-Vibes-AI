@@ -13,6 +13,7 @@
   openvibes resonators                 resonator tube lengths
   openvibes tunability out/F3/F3.json  hand-tuning range vs expected CNC error
   openvibes resize                     blank sizes for bars that can't reach their targets
+  openvibes listen F3                  strike the bar at the mic; get partials and what to grind
   openvibes widths --inches --candidates 1.5 1.625 1.75   pick widths that keep stray modes clear
   openvibes materials                  list material presets
 """
@@ -298,6 +299,70 @@ def cmd_resize(args):
           "\nre-check width for the stray modes afterwards: openvibes widths")
 
 
+def cmd_listen(args):
+    """Terminal tuning loop: strike the bar, read the partials and the next step."""
+    import json as _json
+    import time as _time
+    from . import design, listen, measure
+
+    p = _project(args)
+    b = p.bar(args.note)
+    dpath = os.path.join(p.out, b.note, f"{b.note}.json")
+    d = design.load(dpath) if os.path.exists(dpath) else None
+    if args.list_devices:
+        for dv in listen.devices():
+            print(f"{dv['index']:>3} {'*' if dv['default'] else ' '} {dv['name']} ({dv['rate']:.0f} Hz)")
+        return
+    targets = np.asarray(b.targets, float)
+    trim = None
+    if d is not None and not args.no_trim:
+        from .beam import BeamModel
+        trim = measure.trim_sensitivity(d["profile_obj"], BeamModel(p.material), len(targets))
+    logp = os.path.join(p.out, b.note, f"{b.note}_tuning_log.json")
+    os.makedirs(os.path.dirname(logp), exist_ok=True)
+    done = {"n": 0}
+
+    def on_strike(x, rate):
+        parts = measure.analyse_recording(x, rate, expected=list(targets))
+        rows = []
+        print(f"\nstrike {done['n'] + 1}:")
+        measured = []
+        for k, t in enumerate(targets):
+            near = [q for q in parts if abs(1200 * np.log2(q.freq / t)) < 120]
+            q = min(near, key=lambda q: abs(q.freq - t)) if near else None
+            measured.append(q.freq if q else None)
+            c = 1200 * np.log2(q.freq / t) if q else None
+            rows.append({"partial": k + 1, "target": t, "freq": q.freq if q else None, "cents": c,
+                         "t60": q.t60 if q else None})
+            print(f"  partial {k + 1}: " + (f"{q.freq:9.2f} Hz  {c:+6.1f} c" if q else "    not heard"))
+        plan = None
+        if d is not None and all(m is not None for m in measured):
+            tm = d["tuning_map"]
+            gp = measure.grind_plan(measured, targets, tm["x_mm"], tm["cents_per_0.1mm"], weights=[6, 2, 1],
+                                    trim_cents_per_mm=trim)
+            plan = {"steps": [vars(s_) for s_ in gp.steps], "trim_mm": gp.trim_mm, "predicted_cents": list(gp.predicted_cents)}
+            if gp.trim_mm:
+                print(f"  -> trim {gp.trim_mm:.2f} mm off each end")
+            for st in gp.steps:
+                print(f"  -> grind {st.depth_mm:.2f} mm at {st.x_mm:.0f} mm from each end")
+            if not gp.steps and not gp.trim_mm:
+                print("  -> nothing to remove")
+        log_ = _json.load(open(logp)) if os.path.exists(logp) else []
+        log_.append({"time": _time.time(), "label": None, "partials": rows, "plan": plan})
+        _json.dump(design._clean(log_), open(logp, "w"), indent=1)
+        done["n"] += 1
+
+    mic = listen.Microphone(on_strike, device=args.device, seconds=args.seconds).start()
+    print(f"listening on {mic.rate} Hz input; strike {b.note} (targets {', '.join(f'{t:.2f}' for t in targets)} Hz)."
+          + (" Ctrl-C to stop." if not args.strikes else ""))
+    try:
+        while not args.strikes or done["n"] < args.strikes:
+            _time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    mic.stop()
+
+
 def cmd_materials(args):
     from .materials import MATERIALS
 
@@ -413,6 +478,15 @@ def main(argv=None):
     s.add_argument("--thickness", type=float, nargs="+", help="stock thicknesses to consider, mm")
     s.add_argument("-j", "--jobs", type=int)
     s.set_defaults(fn=cmd_resize)
+
+    s = sub.add_parser("listen", help="listen to a struck bar through the mic and say what to grind")
+    s.add_argument("note", nargs="?", default="F3")
+    s.add_argument("--device", type=lambda v: int(v) if v.isdigit() else v, help="input device index or name (see --list-devices)")
+    s.add_argument("--list-devices", action="store_true")
+    s.add_argument("--seconds", type=float, default=3.0, help="how long to record after each strike")
+    s.add_argument("--strikes", type=int, default=0, help="stop after this many strikes (0 = until Ctrl-C)")
+    s.add_argument("--no-trim", action="store_true")
+    s.set_defaults(fn=cmd_listen)
 
     s = sub.add_parser("materials", help="list material presets")
     s.set_defaults(fn=cmd_materials)

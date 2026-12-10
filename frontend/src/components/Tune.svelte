@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { api, fmt, type Analysis, type BarDetail, type Project } from '../lib/api'
+  import { api, computerMic, fmt, type Analysis, type BarDetail, type Project } from '../lib/api'
   import { Listener, microphones } from '../lib/listener'
   import NotePicker from './NotePicker.svelte'
 
@@ -22,6 +22,17 @@
   let canvas: HTMLCanvasElement | undefined = $state()
   let listener: Listener | null = null
   let raf = 0
+  // where the sound comes from: the app reading this computer's mic (works in the
+  // desktop window and any browser), or the browser's own microphone
+  let source = $state<'computer' | 'browser'>('browser')
+  let computerMics = $state<{ index: number; name: string; default: boolean }[]>([])
+  let compDevice = $state('')
+  let comp: ReturnType<typeof computerMic> | null = null
+  let frame: { f: number[]; db: number[] } | null = null
+  let peakDb = -60
+  api.micDevices().then((m) => {
+    if (m.available && m.devices.length) { source = 'computer'; computerMics = m.devices }
+  })
 
   api.bar(note).then((b) => (bar = b))
   api.tuningLog(note).then((h) => { history = h; last = h.at(-1) ?? null })
@@ -31,6 +42,17 @@
 
   async function start() {
     error = null
+    if (source === 'computer') {
+      const w = priority === 'fundamental' ? [6, 2, 1] : [1, 1, 1]
+      comp = computerMic(note, compDevice, w, allowTrim, {
+        onOpen: () => { listening = true; draw() },
+        onLevel: (r, f, db) => { level = r; frame = { f, db } },
+        onBusy: () => (busy = true),
+        onAnalysis: (a) => { busy = false; last = a; history = [...history, a]; label = '' },
+        onError: (e) => { busy = false; error = e; stop() },
+      })
+      return
+    }
     try {
       listener = new Listener({
         seconds: 3,
@@ -47,6 +69,9 @@
     }
   }
   function stop() {
+    comp?.close()
+    comp = null
+    frame = null
     listener?.stop()
     listener = null
     listening = false
@@ -74,18 +99,24 @@
     last = null
   }
 
+  $effect(() => { if (comp) comp.label(label) })
+
   // ---- live spectrum on a canvas, log frequency axis around the targets
   function draw() {
     const an = listener?.analyser, ctx = listener?.ctx
-    if (!an || !ctx || !canvas) { raf = requestAnimationFrame(draw); return }
+    if (!canvas || (!(an && ctx) && !frame)) { if (listening) raf = requestAnimationFrame(draw); return }
     const g = canvas.getContext('2d')!
     const W = canvas.width = canvas.clientWidth * devicePixelRatio
     const H = canvas.height = 220 * devicePixelRatio
-    const data = new Float32Array(an.frequencyBinCount)
-    an.getFloatFrequencyData(data)
-    const fmin = Math.max(40, (targets[0] ?? 100) * 0.6), fmax = Math.min(ctx.sampleRate / 2, (targets.at(-1) ?? 4000) * 1.6)
+    const rate = ctx ? ctx.sampleRate : 48000
+    const fmin = Math.max(40, (targets[0] ?? 100) * 0.6), fmax = Math.min(rate / 2, (targets.at(-1) ?? 4000) * 1.6)
     const X = (f: number) => (W * Math.log(f / fmin)) / Math.log(fmax / fmin)
-    const Y = (db: number) => H - ((Math.max(-140, Math.min(0, isFinite(db) ? db : -140)) + 140) / 140) * H
+    // auto-range: follow the loudest recent peak down slowly, show 90 dB below it
+    const Y = (db: number) => {
+      const top = peakDb + 5, bot = peakDb - 85
+      const v = Math.max(bot, Math.min(top, isFinite(db) ? db : bot))
+      return H - ((v - bot) / (top - bot)) * H
+    }
     g.fillStyle = '#11181f'; g.fillRect(0, 0, W, H)
     targets.forEach((t, k) => {
       g.strokeStyle = colors[k]; g.setLineDash([6, 5]); g.lineWidth = 1.5 * devicePixelRatio
@@ -93,15 +124,23 @@
     })
     g.setLineDash([])
     g.strokeStyle = '#cfe0ec'; g.lineWidth = 1.2 * devicePixelRatio; g.beginPath()
-    const binHz = ctx.sampleRate / an.fftSize
     let started = false
-    for (let i = 1; i < data.length; i++) {
-      const f = i * binHz
-      if (f < fmin || f > fmax) continue
-      const x = X(f), y = Y(data[i])
+    const line = (f: number, db: number) => {
+      if (f < fmin || f > fmax) return
+      const x = X(f), y = Y(db)
       started ? g.lineTo(x, y) : g.moveTo(x, y)
       started = true
     }
+    let fmaxDb = -Infinity
+    if (an && ctx) {
+      const data = new Float32Array(an.frequencyBinCount)
+      an.getFloatFrequencyData(data)
+      const binHz = ctx.sampleRate / an.fftSize
+      for (let i = 1; i < data.length; i++) { line(i * binHz, data[i]); if (isFinite(data[i])) fmaxDb = Math.max(fmaxDb, data[i]) }
+    } else if (frame) {
+      for (let i = 0; i < frame.f.length; i++) { line(frame.f[i], frame.db[i]); fmaxDb = Math.max(fmaxDb, frame.db[i]) }
+    }
+    if (isFinite(fmaxDb)) peakDb = Math.max(fmaxDb, peakDb - 0.15, -120)
     g.stroke()
     g.fillStyle = '#8a96a1'; g.font = `${11 * devicePixelRatio}px sans-serif`
     for (const f of [100, 200, 500, 1000, 2000, 5000, 10000]) if (f > fmin && f < fmax) g.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, X(f) + 3, H - 6)
@@ -123,7 +162,16 @@
     <h2>Tune: {note}</h2>
     <span class="muted small">targets {targets.map((t) => fmt.hz(t)).join(' · ')} Hz</span>
     <span class="grow"></span>
-    {#if mics.length > 1}
+    <select bind:value={source} disabled={listening} title="where the sound comes from">
+      {#if computerMics.length}<option value="computer">this computer's mic (app)</option>{/if}
+      <option value="browser">browser microphone</option>
+    </select>
+    {#if source === 'computer' && computerMics.length > 1}
+      <select bind:value={compDevice} disabled={listening}>
+        <option value="">default input</option>
+        {#each computerMics as m}<option value={String(m.index)}>{m.name}</option>{/each}
+      </select>
+    {:else if source === 'browser' && mics.length > 1}
       <select bind:value={mic} onchange={() => { if (listening) { stop(); start() } }}>
         <option value="">default microphone</option>
         {#each mics as m}<option value={m.deviceId}>{m.label || 'microphone'}</option>{/each}

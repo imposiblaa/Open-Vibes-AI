@@ -184,6 +184,7 @@ export const api = {
   },
   tuningLog: (note: string) => call<Analysis[]>('GET', `/bars/${note}/tuning_log`),
   clearTuningLog: (note: string) => call('DELETE', `/bars/${note}/tuning_log`),
+  micDevices: () => call<{ available: boolean; error?: string; devices: { index: number; name: string; default: boolean }[] }>('GET', '/mic/devices'),
   files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
   fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
   setFileUrl: (name: string) => `./api/set/${name}`,
@@ -197,6 +198,31 @@ export function followJob(id: string, onUpdate: (v: JobView) => void): () => voi
   const ws = new WebSocket(`${proto}://${location.host}${base}api/jobs/${id}/ws`)
   ws.onmessage = (ev) => onUpdate(JSON.parse(ev.data))
   return () => ws.close()
+}
+
+/** The app's own microphone (read by the Python side through PortAudio). */
+export function computerMic(note: string, device: string, weights: number[], trim: boolean, h: {
+  onOpen?: () => void
+  onLevel?: (rms: number, f: number[], db: number[]) => void
+  onBusy?: () => void
+  onAnalysis?: (a: Analysis) => void
+  onError?: (e: string) => void
+}) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  const base = location.pathname.replace(/[^/]*$/, '')
+  const q = new URLSearchParams({ note, weights: weights.join(','), trim: String(trim) })
+  if (device) q.set('device', device)
+  const ws = new WebSocket(`${proto}://${location.host}${base}api/mic/ws?${q}`)
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data)
+    if (m.type === 'open') h.onOpen?.()
+    else if (m.type === 'level') h.onLevel?.(m.rms, m.f, m.db)
+    else if (m.type === 'busy') h.onBusy?.()
+    else if (m.type === 'analysis') h.onAnalysis?.(m.analysis)
+    else if (m.type === 'error') h.onError?.(m.error)
+  }
+  ws.onerror = () => h.onError?.('lost the connection to the app')
+  return { close: () => ws.close(), label: (text: string) => ws.readyState === 1 && ws.send(JSON.stringify({ label: text })) }
 }
 
 export const fmt = {
