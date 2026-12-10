@@ -95,6 +95,15 @@ export interface StrikeData {
   nodes: Record<string, number[]>
 }
 
+export interface GrindPlan {
+  steps: { x_mm: number; depth_mm: number }[]
+  trim_mm: number
+  start_cents: number[]
+  predicted_cents: number[]
+  notes: string[]
+  text: string
+}
+
 export interface JobView {
   id: string
   kind: string
@@ -127,9 +136,12 @@ export const api = {
     call<{ job: string }>('POST', `/bars/${note}/optimize`, { use_3d, family }),
   save: (note: string, profile: ProfileD) => call<{ job: string }>('POST', `/bars/${note}/save`, { profile }),
   batch: (use_3d = true) => call<{ job: string }>('POST', `/batch?use_3d=${use_3d}`),
+  grind: (note: string, measured: number[], allow_trim = true) =>
+    call<GrindPlan>('POST', `/bars/${note}/grind`, { measured, allow_trim }),
   files: (note: string) => call<string[]>('GET', `/bars/${note}/files`),
   fileUrl: (note: string, name: string) => `./api/bars/${note}/files/${name}`,
   setFileUrl: (name: string) => `./api/set/${name}`,
+  setZipUrl: () => './api/set.zip',
 }
 
 /** Follow a job over a WebSocket; calls onUpdate with each new chunk of log. */

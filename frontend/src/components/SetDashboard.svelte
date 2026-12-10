@@ -28,6 +28,7 @@
     <h2 class="grow">All bars</h2>
     <span class="muted small">{done} of {bars.length} designed</span>
     <label class="row small"><input type="checkbox" bind:checked={use3d} /> refine in 3D</label>
+    {#if done}<a href={api.setZipUrl()} download class="small">download all files (zip)</a>{/if}
     <button class="primary" onclick={runBatch} disabled={!!job}>Design every bar</button>
   </div>
 
