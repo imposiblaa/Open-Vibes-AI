@@ -231,6 +231,29 @@ def _residuals(u, fam, model, targets, weights, tol, mach, clear=None, real_targ
     return np.concatenate([r, reg, extra, [pen]])
 
 
+def _clear_stage(u0, fam, model, tgt, real_targets, mach, clear, tol_cents):
+    """Second stage: with the partials held on target (equality constraints),
+    move the watched modes as far as the remaining freedom allows. Tuning never
+    gets worse; if no room exists, the tuned shape comes back unchanged."""
+    from scipy.optimize import minimize
+
+    def short(u):
+        return clear.shortfall(model, fam.build(u), real_targets)
+
+    s0 = short(u0)
+    if not np.any(s0 > 0):
+        return u0
+    cons = [{"type": "ineq", "fun": lambda u, k=k: tol_cents - abs(cents(model.partials(fam.build(u), len(tgt))[k], tgt[k]))}
+            for k in range(len(tgt))]
+    cons.append({"type": "ineq", "fun": lambda u: (fam.build(u).min_concave_radius(1201) - mach.tool_radius) / mach.tool_radius})
+    reg = lambda u: float(np.sum(fam.regularisation(u) ** 2))
+    sol = minimize(lambda u: float(np.sum(short(u) ** 2)) / clear.cents ** 2 + reg(u), u0, method="SLSQP",
+                   bounds=[(0, 1)] * fam.n, constraints=cons, options={"maxiter": 150, "ftol": 1e-8, "eps": 1e-4})
+    u = np.clip(sol.x, 0, 1)
+    ok = all(c["fun"](u) >= -1e-6 for c in cons)
+    return u if ok and np.sum(short(u) ** 2) < np.sum(s0 ** 2) else u0
+
+
 def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining: Machining | None = None,
             model: BeamModel | None = None, targets: np.ndarray | None = None, tol_cents: float = 1.0,
             starts: int = 6, seed: int = 0, family_kw: dict | None = None, warm: np.ndarray | None = None,
@@ -252,20 +275,21 @@ def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining:
     n_t = len(tgt)
     for x0 in x0s:
         sol = least_squares(_residuals, np.clip(x0, 1e-3, 1 - 1e-3), bounds=(0.0, 1.0), method="trf",
-                            args=(fam, model, tgt, w, tol_cents, mach, clear, bar.targets), x_scale=1.0, diff_step=1e-4,
+                            args=(fam, model, tgt, w, tol_cents, mach), x_scale=1.0, diff_step=1e-4,
                             xtol=1e-8, ftol=1e-8, max_nfev=60)
         if best is None or sol.cost < best.cost:
             best = sol
-        n_c = (clear.n_torsion + clear.n_lateral) if (clear and clear.cents > 0) else 0
-        clear_ok = n_c == 0 or np.all(sol.fun[-1 - n_c:-1] == 0)
-        if np.max(np.abs(sol.fun[:n_t])) < 0.05 and sol.fun[-1] == 0 and clear_ok:
+        if np.max(np.abs(sol.fun[:n_t])) < 0.05 and sol.fun[-1] == 0:
             good += 1
             # a warm start that works is enough; otherwise compare two good shapes
             if warm is not None or good >= 2:
                 break
-    prof = fam.build(best.x)
+    u_best = best.x
+    if clear is not None and clear.cents > 0:
+        u_best = _clear_stage(u_best, fam, model, tgt, bar.targets, mach, clear, tol_cents)
+    prof = fam.build(u_best)
     f = model.partials(prof, len(tgt))
-    res = TuneResult(bar, prof, best.x, f, cents(f, bar.targets), "1d", seconds=time.perf_counter() - t0)
+    res = TuneResult(bar, prof, u_best, f, cents(f, bar.targets), "1d", seconds=time.perf_counter() - t0)
     res.extra_family = fam
     return res
 
