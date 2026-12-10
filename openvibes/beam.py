@@ -127,7 +127,9 @@ def lowest_modes(K, M, n):
         w2, V = eigh(K.toarray(), M.toarray(), subset_by_index=[0, min(n, N) - 1])
         return w2, V
     scale = abs(K.diagonal()).max() / abs(M.diagonal()).max()
-    w2, V = eigsh(K, k=n, M=M, sigma=-1e-6 * scale, which="LM")
+    # fixed start vector: ARPACK's default is random, which makes results differ in
+    # the last digits from run to run
+    w2, V = eigsh(K, k=n, M=M, sigma=-1e-6 * scale, which="LM", v0=np.ones(N))
     order = np.argsort(w2)
     return w2[order], V[:, order]
 

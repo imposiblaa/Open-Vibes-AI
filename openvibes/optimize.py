@@ -286,7 +286,8 @@ def tune_1d(bar: BarSpec, material="6061-T6", family: str = "spline", machining:
                 break
     u_best = best.x
     if clear is not None and clear.cents > 0:
-        u_best = _clear_stage(u_best, fam, model, tgt, bar.targets, mach, clear, tol_cents)
+        # hold the partials at least as tightly as stage 1 achieved them
+        u_best = _clear_stage(u_best, fam, model, tgt, bar.targets, mach, clear, min(tol_cents, 0.25))
     prof = fam.build(u_best)
     f = model.partials(prof, len(tgt))
     res = TuneResult(bar, prof, u_best, f, cents(f, bar.targets), "1d", seconds=time.perf_counter() - t0)
